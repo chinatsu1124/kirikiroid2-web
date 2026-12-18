@@ -144,6 +144,7 @@ Choose one game source: `xp3`, `game`, or `webdavUrl`. URL-encode parameter valu
 | `webdavWrite=1` | Enable save write-back to WebDAV; disabled by default |
 | `pickZip=1` | Show the local ZIP picker |
 | `renderer=software` / `renderer=opengl` | Override the renderer setting |
+| `lazyFonts=1` | Opt in to deferred registration for large, single-face CFF OpenType fonts with CJK names in the first 8 KiB. Other layouts use the standard loader. |
 | `fps=<positive number>` | Set the browser main-loop target rate, default 15; actual FPS depends on the device and game workload |
 
 Examples:

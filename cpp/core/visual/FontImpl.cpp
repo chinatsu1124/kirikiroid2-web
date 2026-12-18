@@ -7,6 +7,16 @@
 #include "DebugIntf.h"
 #include "MsgIntf.h"
 #include <map>
+#include <memory>
+#include <climits>
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#include "../environ/web/FontNames.h"
+
+EM_JS(int, UseLazyFontRegistration, (), {
+    return new URLSearchParams(globalThis.location.search).get("lazyFonts") === "1";
+});
+#endif
 #include <cmath>
 #include "Application.h"
 #include "Platform.h"
@@ -144,16 +154,35 @@ int TVPEnumFontsProc(const ttstr &FontPath) {
         return 0;
     }
 
-    tTJSBinaryStream *Stream = TVPCreateStream(FontPath, TJS_BS_READ);
-    if(!Stream) {
+    std::unique_ptr<tTJSBinaryStream> file(TVPCreateStream(FontPath, TJS_BS_READ));
+    if(!file)
         return 0;
-    }
-    int bufflen = Stream->GetSize();
+    const auto size = file->GetSize();
+    if(!size || size > INT_MAX)
+        return 0;
     std::vector<FT_Byte> buf;
-    buf.resize(bufflen);
-    Stream->ReadBuffer(&buf.front(), bufflen);
-    delete Stream;
-    return TVPInternalEnumFonts(&buf.front(), bufflen, FontPath, nullptr);
+#ifdef __EMSCRIPTEN__
+    if(size >= 1024 * 1024 && UseLazyFontRegistration()) {
+        // Only register aliases. TVPCreateFontStream reopens the real file
+        // when a renderer actually needs its glyphs.
+        buf.resize(8192);
+        file->ReadBuffer(buf.data(), buf.size());
+        auto names = krkr::web::ReadFontNames(buf.data(), buf.size(), size);
+        if(!names.family.empty()) {
+            TVPGetFontLibrary();
+            TVPFontNamePathInfo info;
+            info.Path = FontPath;
+            for(const auto &name : names.localized)
+                TVPFontNames.Add(ttstr(name.c_str()), info);
+            TVPFontNames.Add(ttstr(names.family.c_str()), info);
+            return 1;
+        }
+    }
+#endif
+    const auto prefix = buf.size();
+    buf.resize(size);
+    file->ReadBuffer(buf.data() + prefix, size - prefix);
+    return TVPInternalEnumFonts(buf.data(), size, FontPath, nullptr);
 }
 
 tTJSBinaryStream *TVPCreateFontStream(const ttstr &fontname) {

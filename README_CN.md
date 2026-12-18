@@ -144,6 +144,7 @@ python3 coi-server.py out/web/release --xp3 /path/to/game/data.xp3
 | `webdavWrite=1` | 开启存档写回 WebDAV，默认关闭 |
 | `pickZip=1` | 显示本地 ZIP 选择按钮 |
 | `renderer=software` / `renderer=opengl` | 覆盖渲染器设置 |
+| `lazyFonts=1` | 启用大字体按需读取。仅对前 8 KiB 含完整名称表、带中日韩别名的单字体 CFF OpenType 文件生效，其他格式沿用原加载方式。 |
 | `fps=<正数>` | 设置浏览器主循环目标帧率，默认 15；实际帧率受设备与游戏负载影响 |
 
 例如：
