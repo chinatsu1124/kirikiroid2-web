@@ -15,7 +15,8 @@ async function run(browser, compat, diag) {
         const lines = message.text().trim().split(/\r?\n/);
         const expected = compat ? [
             'canLink=Object', 'fstat=Object', 'json=Object', 'registered=1', 'unknown=0',
-            'unchanged=1', 'size=8', 'utf=日本語', 'sjis=日本語', 'roundtrip=1:0:null:3.5:日',
+            'unchanged=1', 'size=8', 'utf=日本語', 'sjis=日本語',
+            'in=1:1:0:present', 'in=1:1:0:present', 'roundtrip=1:0:null:3.5:日',
             'extended=3', 'storage=42', 'utf8=42', 'saved=日', 'invalid=rejected'
         ] : ['canLink=undefined', 'fstat=undefined', 'json=undefined'];
         assert.deepEqual(lines.slice(1), expected);
@@ -23,6 +24,9 @@ async function run(browser, compat, diag) {
         const report = await page.evaluate(() => globalThis.krkrStartupDiagnostics);
         if (diag) {
             assert.equal(report.krzCompat, compat);
+            assert.ok(report.events.some(e => e.kind === 'tjs-text' && e.detail.endsWith('startup.tjs')));
+            assert.equal(report.events.some(e => e.kind === 'tjs-bytecode' &&
+                e.detail === 'membership.bin'), compat);
             for (const [kind, detail] of [['missing-storage', 'missing-smoke.tjs'],
                 ['missing-plugin', 'missing-smoke.dll'], ['missing-member', 'missingSmoke']]) {
                 assert.ok(report.events.some(e => e.kind === kind && e.detail === detail), kind);

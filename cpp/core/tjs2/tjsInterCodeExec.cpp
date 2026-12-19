@@ -10,6 +10,7 @@
 //---------------------------------------------------------------------------
 
 #include "tjsCommHead.h"
+#include "../common/WebCompatibility.h"
 
 #include "tjsInterCodeExec.h"
 #include "tjsInterCodeGen.h"
@@ -1320,6 +1321,27 @@ namespace TJS {
                         code += 2;
                         break;
 
+#ifdef __EMSCRIPTEN__
+                    case VM_CHKIN: {
+                        if(!WebCompatibility::krz) ThrowInvalidVMCode();
+                        // Match KRZ InMember, including an existing void property.
+                        auto &lhs = TJS_GET_VM_REG(ra, code[1]);
+                        auto &rhs = TJS_GET_VM_REG(ra, code[2]);
+                        ttstr key(lhs);
+                        tjs_error hr = TJS_E_MEMBERNOTFOUND;
+                        if(!key.IsEmpty()) {
+                            tTJSVariant value;
+                            hr = rhs.AsObjectClosureNoAddRef().PropGet(
+                                TJS_MEMBERMUSTEXIST, key.c_str(), nullptr,
+                                &value, rhs.AsObjectThisNoAddRef());
+                            if(hr != TJS_E_MEMBERNOTFOUND && TJS_FAILED(hr))
+                                TJSThrowFrom_tjs_error(hr);
+                        }
+                        lhs = (hr == TJS_S_OK);
+                        code += 3;
+                        break;
+                    }
+#endif
                     case VM_CHKINS:
                         InstanceOf(TJS_GET_VM_REG(ra, code[2]),
                                    TJS_GET_VM_REG(ra, code[1]));

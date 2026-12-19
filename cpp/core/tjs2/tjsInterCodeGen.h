@@ -125,6 +125,9 @@ namespace TJS {
         VM_ADDCI,
         VM_REGMEMBER,
         VM_DEBUGGER,
+#ifdef __EMSCRIPTEN__
+        VM_CHKIN, // KRZ appends "in" without changing the TJS2100 tag.
+#endif
 
         __VM_LAST /* = last mark ; this is not a real operation code
                    */

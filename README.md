@@ -170,6 +170,7 @@ Both URL parameters default to off and work independently. Append `&krzCompat=1&
 
 - `krzCompat=1` preloads fstat and json. `Plugins.canLink("json.dll")` checks registration without loading a plugin or guaranteeing its functionality. Unmarked files with no explicit encoding are tried separately as UTF-8, Shift_JIS and GBK, in that order. Ambiguous input can be misidentified.
 - The JSON port provides `Scripts.evalJSON`, `evalJSONStorage`, `toJSONString` and `saveJSON`. Booleans use TJS integers. Web writes UTF-8 and limits nesting to 128. The KR2 VM and preprocessor flags remain unchanged.
+- Startup checks for TJS2100 bytecode before decoding text. Compatibility mode supports the KRZ `in` operator and `VM_CHKIN` instruction. Diagnostic events `tjs-bytecode` and `tjs-text` indicate header recognition and successful entry or initialization text reads respectively. Neither guarantees successful execution.
 - `krzDiag=1` logs startup phases, entry and fallback, plugin and member misses, storage and decoding errors, dialogs and exceptions. Inspect `globalThis.krkrStartupDiagnostics` or filter the console for `[krkr-startup]`. Review paths and dialog text before sharing. Scripts may handle failures internally. The `end` phase only marks completion of the startup routine.
 
 The [browser smoke test](tests/web/krz/README.md) covers all four combinations.

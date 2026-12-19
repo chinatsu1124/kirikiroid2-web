@@ -10,6 +10,7 @@
 //---------------------------------------------------------------------------
 
 #include "tjsCommHead.h"
+#include "../common/WebCompatibility.h"
 
 #include <array>
 #include <atomic>
@@ -526,6 +527,9 @@ namespace TJS {
                 tjs_uint8 header[tTJSScriptBlock::BYTECODE_FILE_TAG_SIZE];
                 stream->Read(header, tTJSScriptBlock::BYTECODE_FILE_TAG_SIZE);
                 if(tTJSByteCodeLoader::IsTJS2ByteCode(header)) {
+#ifdef __EMSCRIPTEN__
+                    WebCompatibility::record("tjs-bytecode", name);
+#endif
                     stream->Seek(0, TJS_BS_SEEK_SET);
                     buff = new tjs_uint8[static_cast<unsigned int>(streamlen)];
                     stream->Read(buff, static_cast<tjs_uint>(streamlen));

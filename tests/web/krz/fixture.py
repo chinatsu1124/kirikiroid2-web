@@ -14,6 +14,7 @@ def build():
     index = bytearray()
     files = {
         "startup.tjs": Path(__file__).with_name("startup.tjs").read_bytes(),
+        "membership.tjs": Path(__file__).with_name("membership.tjs").read_bytes(),
         "fixture.json": b'{"n":42}',
         "utf.tjs": '"日本語"'.encode(),
         "sjis.tjs": '"日本語"'.encode("cp932"),

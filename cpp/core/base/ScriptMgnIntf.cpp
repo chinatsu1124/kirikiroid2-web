@@ -870,6 +870,10 @@ void TVPExecuteStorage(const ttstr &name, iTJSDispatch2 *context,
         place, modestr) };
     ttstr buffer;
     stream->Read(buffer, 0);
+#ifdef __EMSCRIPTEN__
+    if(name == TVPStartupScriptName || name == TJS_W("system/Initialize.tjs"))
+        WebCompatibility::record("tjs-text", place.c_str());
+#endif
 
     if(TVPScriptEngine) {
 
@@ -1032,8 +1036,14 @@ void TVPExecuteStartupScript() {
         spdlog::info("Loading startup script: {}", place.AsStdString());
         TVPStartupSuccess = false;
         try {
-            iTJSTextReadStream *stream = TVPCreateTextStreamForRead(place, "");
-            stream->Destruct();
+            // KRZ probes bytecode before decoding, including the startup entry.
+#ifdef __EMSCRIPTEN__
+            if(!WebCompatibility::krz)
+#endif
+            {
+                auto *stream = TVPCreateTextStreamForRead(place, "");
+                stream->Destruct();
+            }
             TVPExecuteStorage(TVPStartupScriptName);
             TVPStartupSuccess = true;
         } catch(...) {

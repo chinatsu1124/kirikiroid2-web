@@ -1,0 +1,3 @@
+var members = %["present"=>42, "empty"=>void];
+var key = "present";
+smoke("in", (key in members) + ":" + ("empty" in members) + ":" + ("absent" in members) + ":" + key);

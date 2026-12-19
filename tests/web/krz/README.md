@@ -15,6 +15,7 @@ query as the first argument if the port or hostname differs.
 node tests/web/krz/smoke.cjs
 ```
 
-The test creates a fresh browser context per combination. It writes krz-smoke.json
+The test creates a fresh browser context per combination. It checks the KRZ `in` operator in source and compiled form. It writes
+krz-smoke.json and membership.bin
 in the game's virtual save directory and deliberately requests missing resources,
 members and plugins. Expect four PASS lines. Stop the server after the test.

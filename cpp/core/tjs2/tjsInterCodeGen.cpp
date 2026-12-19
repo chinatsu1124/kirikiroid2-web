@@ -9,6 +9,7 @@
 // Intermediate Code Context
 //---------------------------------------------------------------------------
 #include "tjsCommHead.h"
+#include "../common/WebCompatibility.h"
 
 #include <algorithm>
 #include <spdlog/spdlog.h>
@@ -1487,6 +1488,11 @@ namespace TJS // following is in the namespace
                     : resaddr1;
             }
 
+#ifdef __EMSCRIPTEN__
+            case parser::token_kind_type::T_IN:
+                if(!WebCompatibility::krz) return 0; // Original KR2 result.
+                [[fallthrough]];
+#endif
             case parser::token_kind_type::T_INSTANCEOF: // 'instanceof'
                                                         // operator
             {
@@ -1503,7 +1509,12 @@ namespace TJS // following is in the namespace
                 }
                 resaddr2 = _GenNodeCode(frame, (*node)[1], TJS_RT_NEEDED, 0,
                                         tSubParam());
+#ifdef __EMSCRIPTEN__
+                PutCode(node->GetOpcode() == parser::token_kind_type::T_IN
+                            ? VM_CHKIN : VM_CHKINS, node_pos);
+#else
                 PutCode(VM_CHKINS, node_pos);
+#endif
                 PutCode(TJS_TO_VM_REG_ADDR(resaddr1), node_pos);
                 PutCode(TJS_TO_VM_REG_ADDR(resaddr2), node_pos);
                 return resaddr1;

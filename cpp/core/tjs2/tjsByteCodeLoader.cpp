@@ -416,6 +416,9 @@ namespace TJS {
                     OP2_DISASM(VM_CLT);
                     OP2_DISASM(VM_CGT);
                     OP2_DISASM(VM_CHKINS);
+#ifdef __EMSCRIPTEN__
+                    OP2_DISASM(VM_CHKIN);
+#endif
 #undef OP2_DISASM
 
 #define OP2_DISASM(c)                                                          \

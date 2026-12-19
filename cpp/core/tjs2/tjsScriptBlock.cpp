@@ -819,6 +819,9 @@ namespace TJS {
         constexpr int twoRegs[] = { VM_CP,   VM_CEQ,    VM_CDEQ,  VM_CLT,
                                     VM_CGT,  VM_CHKINS, VM_CONST, VM_SETP,
                                     VM_GETP, VM_ADDCI };
+#ifdef __EMSCRIPTEN__
+        m[VM_CHKIN] = { 3, 2, false, nullptr };
+#endif
         for(int op : twoRegs)
             m[op] = { 3, 2, false, nullptr };
 

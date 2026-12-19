@@ -12,6 +12,10 @@ if(typeof Plugins.canLink == "Object") {
     smoke("size", Storages.fstat(Storages.getPlacedPath("fixture.json")).size);
     smoke("utf", Scripts.evalStorage("utf.tjs"));
     smoke("sjis", Scripts.evalStorage("sjis.tjs"));
+    Scripts.execStorage("membership.tjs");
+    var compiled = System.dataPath + "membership.bin";
+    Scripts.compileStorage("membership.tjs", compiled);
+    Scripts.execStorage(compiled);
     try {
         var sample = Scripts.evalJSON('{"x":[true,false,null,3.5,"\\u65e5"]}');
         var decoded = Scripts.evalJSON(Scripts.toJSONString(sample, 1));
