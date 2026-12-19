@@ -30,6 +30,10 @@ async function run(browser, compat, diag) {
         if (diag) {
             assert.equal(report.krzCompat, compat);
             assert.deepEqual(report.preflight, preflight);
+            assert.deepEqual(report.entryIndex, {
+                entries: 5, tjs: 4, ks: 0, startup: true, initialize: false
+            });
+            assert.equal(report.reportedFailure, undefined);
             assert.ok(report.events.some(e => e.kind === 'tjs-text' && e.detail.endsWith('startup.tjs')));
             assert.equal(report.events.some(e => e.kind === 'tjs-bytecode' &&
                 e.detail === 'membership.bin'), compat);

@@ -185,6 +185,7 @@ Web 引擎选定入口后会检查已挂载目录的文件名和大小，在插�
 - JSON 接口包括 `Scripts.evalJSON`、`evalJSONStorage`、`toJSONString` 和 `saveJSON`。布尔值按 TJS 整数处理，Web 保存统一使用 UTF-8，嵌套深度上限为 128。该模式保留 KR2 虚拟机和预处理标志。
 - 启动脚本优先识别 TJS2100 字节码。兼容模式支持 KRZ 的 `in` 运算符及 `VM_CHKIN` 指令。诊断中的 `tjs-bytecode` 表示识别到字节码头，`tjs-text` 表示入口或初始化脚本文本读取完成。两者都不能证明执行成功。
 - `krzDiag=1` 在控制台输出 `[krkr-startup]`，可查看 `globalThis.krkrStartupDiagnostics`。记录启动阶段、入口和回退、插件和成员查找失败、存储和解码错误、弹窗与异常。记录可能包含路径和弹窗文字，分享前请检查。脚本可能自行处理错误，`end` 只表示启动流程执行结束。
+- 开启诊断后，`entryIndex` 统计引擎已加载的入口 XP3 索引中的条目数、TJS 和 KS 数量，并标记是否可见 `startup.tjs` 和 `system/initialize.tjs`。统计不读取文件内容或其他归档。游戏弹窗以 `startup failed:` 开头时，`reportedFailure` 会保留提示，即使虚拟机正常到达 `end`。
 
 [浏览器回归测试](tests/web/krz/README.md)覆盖两个开关的四种组合。
 

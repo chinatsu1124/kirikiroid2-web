@@ -41,6 +41,10 @@ inline void record(const char *kind, const char16_t *detail = nullptr) {
             for (let i = start; i < start + 384 && HEAPU16[i]; ++i)
                 detail += String.fromCharCode(HEAPU16[i]);
         }
+        // A game can display a failure and return normally. Keep that
+        // observation separate from the VM phase, even if the log is full.
+        if (kind === 'dialog' && detail.trimStart().toLowerCase().startsWith('startup failed:'))
+            report.reportedFailure = detail;
         if (kind === 'phase') report.phase = detail;
         const entries = report.events;
         if (entries.length >= 128 && kind !== 'phase' && kind !== 'exception') {

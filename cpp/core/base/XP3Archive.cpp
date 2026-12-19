@@ -10,6 +10,8 @@
 //---------------------------------------------------------------------------
 
 #include "tjsCommHead.h"
+#include "../common/WebCompatibility.h"
+#include <string_view>
 
 #include "XP3Archive.h"
 #include "MsgIntf.h"
@@ -515,6 +517,38 @@ void tTVPXP3Archive::Init(tTJSBinaryStream *st, tjs_int64 off,
     if(indexdata)
         delete[] indexdata;
     delete st;
+
+#ifdef __EMSCRIPTEN__
+    // Inspect only already-normalized names in the selected archive. Never
+    // open sibling archives or alter the script's own storage search order.
+    if(normalizeName && WebCompatibility::diagnostics &&
+       emscripten_is_main_runtime_thread() &&
+       (TVPProjectDir == ArchiveName ||
+        (TVPProjectDir.length() == ArchiveName.length() + 1 &&
+         TVPProjectDir.StartsWith(ArchiveName) &&
+         TVPProjectDir.c_str()[ArchiveName.length()] == TVPArchiveDelimiter))) {
+        unsigned scripts = 0, scenarios = 0;
+        bool startup = false, initialize = false;
+        for(const auto &item : ItemVector) {
+            const std::u16string_view name(item.Name.c_str(), item.Name.length());
+            if(name.size() >= 4 && name.substr(name.size() - 4) == u".tjs") {
+                ++scripts;
+                startup |= name == u"startup.tjs";
+                initialize |= name == u"system/initialize.tjs";
+            } else if(name.size() >= 3 && name.substr(name.size() - 3) == u".ks") {
+                ++scenarios;
+            }
+        }
+        EM_ASM({
+            const report = globalThis.krkrStartupDiagnostics;
+            if (!report || report.entryIndex) return;
+            report.entryIndex = ({ entries: $0, tjs: $1, ks: $2,
+                startup: !!$3, initialize: !!$4 });
+            console.info('[krkr-entry] ' + JSON.stringify(report.entryIndex));
+        }, static_cast<unsigned>(ItemVector.size()), scripts, scenarios,
+           static_cast<int>(startup), static_cast<int>(initialize));
+    }
+#endif
 
     TVPAddLog(TVPFormatMessage(TVPInfoDoneWithContains, ttstr(Count),
                                ttstr(segmentcount)));
