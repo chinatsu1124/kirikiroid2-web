@@ -106,6 +106,27 @@ void TVPLoadInternalPlugins() {
     // is deliberately no once guard: repeating this entry appends another
     // borrowed-pointer copy of every registrar to each internal module list.
     ncbAutoRegister::AllRegist();
+#ifdef __EMSCRIPTEN__
+    // The registry only exists after AllRegist. Complete the inventory before
+    // loading any plugin or running patch.tjs. Keys are exact module names.
+    if(EM_ASM_INT({ return !!globalThis.krkrPreflight; })) {
+        std::string keys;
+        ncbAutoRegister::VisitWebModules([&](const ttstr &key) {
+            if(!WebCompatibility::krz && key == TJS_W("json.dll")) return;
+            keys += key.AsStdString();
+            keys += '\n';
+        });
+        EM_ASM({
+            try {
+                const report = globalThis.krkrPreflight;
+                globalThis.VLFS.checkModules(report, UTF8ToString($0).split('\n'));
+                if ($1) console.info('[krkr-preflight] ' + JSON.stringify(report));
+            } catch (err) {
+                console.warn('[krkr-preflight] registry unavailable', err);
+            }
+        }, keys.c_str(), WebCompatibility::diagnostics);
+    }
+#endif
     ncbAutoRegister::LoadModule(TJS_W("xp3filter.dll"));
 #ifdef __EMSCRIPTEN__
     if(WebCompatibility::krz) {

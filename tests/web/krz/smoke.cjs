@@ -21,9 +21,15 @@ async function run(browser, compat, diag) {
         ] : ['canLink=undefined', 'fstat=undefined', 'json=undefined'];
         assert.deepEqual(lines.slice(1), expected);
         if (diag) await page.waitForFunction(() => globalThis.krkrStartupDiagnostics?.phase === 'end');
+        const preflight = await page.evaluate(() => globalThis.krkrPreflight);
+        assert.ok(preflight.entry.endsWith('.xp3'));
+        assert.equal(preflight.xp3Count, 1);
+        assert.equal(preflight.registryChecked, true);
+        assert.deepEqual(preflight.checks, []);
         const report = await page.evaluate(() => globalThis.krkrStartupDiagnostics);
         if (diag) {
             assert.equal(report.krzCompat, compat);
+            assert.deepEqual(report.preflight, preflight);
             assert.ok(report.events.some(e => e.kind === 'tjs-text' && e.detail.endsWith('startup.tjs')));
             assert.equal(report.events.some(e => e.kind === 'tjs-bytecode' &&
                 e.detail === 'membership.bin'), compat);

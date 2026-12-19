@@ -62,7 +62,21 @@ tjs_int TVPGetSelfUsedMemory() {
 
 std::string TVPGetPackageVersionString() { return "web"; }
 
-bool TVPCheckStartupPath(const std::string &path) { return true; }
+// Inspect the selected project before scheduling StartApplication. Never
+// block launches on metadata alone or require a particular HTML launcher.
+bool TVPCheckStartupPath(const std::string &path) {
+    EM_ASM({
+        globalThis.krkrPreflight = null;
+        try {
+            const fs = globalThis.VLFS;
+            if (fs && fs.preflight)
+                globalThis.krkrPreflight = fs.preflight(UTF8ToString($0));
+        } catch (err) {
+            console.warn('[krkr-preflight] inventory unavailable', err);
+        }
+    }, path.c_str());
+    return true;
+}
 
 void TVPControlAdDialog(int adType, int arg1, int arg2) {}
 void TVPForceSwapBuffer() {}

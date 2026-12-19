@@ -17,7 +17,8 @@ inline void begin() {
         const diag = params.get('krzDiag') === '1';
         if (diag) {
             globalThis.krkrStartupDiagnostics = ({
-                krzCompat: compat, phase: 'init', events: [], dropped: 0
+                krzCompat: compat, phase: 'init', events: [], dropped: 0,
+                preflight: globalThis.krkrPreflight || null
             });
         }
         return (compat ? 1 : 0) | (diag ? 2 : 0);

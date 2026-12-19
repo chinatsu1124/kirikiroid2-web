@@ -164,6 +164,19 @@ WebDAV 认证参数会被页面从地址栏移除，但初次页面请求仍可�
 
 远程 ZIP 的默认 eager 模式可将全部条目存入 OPFS，并在下次启动通过强 ETag / `304` 校验后复用；lazy 模式按需读取、解压。OPFS 游戏缓存与 IndexedDB 存档是独立数据；清除站点数据会影响二者，重要存档应先导出。
 
+### 启动前兼容性检测
+
+Web 引擎选定入口后会检查已挂载目录的文件名和大小，在插件注册表建好后、加载插件和执行脚本前完成比对。无需额外请求，也不会自动开启兼容模式或阻止启动。在浏览器控制台查看 `globalThis.krkrPreflight`。启用 `krzDiag=1` 后，报告也会出现在 `krkrStartupDiagnostics.preflight` 和 `[krkr-preflight]` 日志中。
+
+| checks | 建议核对的事项 |
+|---|---|
+| `verify-entry` | 入口为空或不在当前 VLFS 索引里。核对路径和挂载范围。 |
+| `verify-tpm-support` | 根目录、plugin 或 system 含自动加载的 TPM。对照运行时 missing-plugin 日志。 |
+| `verify-native-environment` | 同时存在 Windows 程序和 .sig 文件。检查发行版对原生启动器和运行环境的要求。 |
+| `verify-plugin-usage` | 部分 DLL 文件名在当前 Web 注册表中无匹配。结合脚本实际调用判断影响。 |
+
+`signals` 记录可见线索。仅检查挂载范围，不解包 XP3，不读取或执行外部程序。单 XP3 看不到未挂载的同级文件。可执行文件和模块各保留最多 128 项，超出数量见 `omitted`。模块 `registered` 仅表示同名注册，不能保证接口完整。空检查列表也不能证明游戏可玩。
+
 ### 可选的 KRZ 兼容模式
 
 两个 URL 参数均默认关闭，可独立使用。已有游戏 URL 可追加 `&krzCompat=1&krzDiag=1`。

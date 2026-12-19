@@ -2164,6 +2164,13 @@ struct ncbAutoRegister {
 	// AllRegist, and the inner loader. Consequently this exact, non-lowercasing
 	// lookup is useful to tests but must not be described as a reference ABI or
 	// script-visible surface.
+#ifdef __EMSCRIPTEN__
+    // Read the existing index without invoking registrars or linking modules.
+    template<typename Visitor>
+    static void VisitWebModules(Visitor visit) {
+        for(const auto &item : _internal_plugins) visit(item.first);
+    }
+#endif
 	static bool HasModule(const ttstr &_name) {
 		return _internal_plugins.find(_name) != _internal_plugins.end();
 	}

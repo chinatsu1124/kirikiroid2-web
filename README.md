@@ -164,6 +164,19 @@ Named save spaces persist in IndexedDB and support ZIP import/export. During man
 
 The default eager mode for remote ZIPs can store all entries in OPFS and reuse them after a strong ETag / `304` validation on the next launch. Lazy mode reads and extracts on demand. OPFS game caches and IndexedDB saves are separate; clearing site data affects both, so export important saves first.
 
+### Startup compatibility checks
+
+When the engine selects a project it inspects mounted filenames and sizes. It compares module names with the Web registry before loading plugins or running scripts. This requires no extra network requests and never blocks startup or changes compatibility mode. Inspect `globalThis.krkrPreflight`. With `krzDiag=1`, the same report appears in `krkrStartupDiagnostics.preflight` and the `[krkr-preflight]` console log.
+
+| checks | What to verify |
+|---|---|
+| `verify-entry` | The selected entry is empty or absent from the VLFS index. Check the path and mount. |
+| `verify-tpm-support` | An autoload TPM exists in the project root, plugin or system directory. Check runtime missing-plugin events. |
+| `verify-native-environment` | Windows executables and .sig files coexist. Check the release's native launcher requirements. |
+| `verify-plugin-usage` | Some DLL names lack matching Web registrations. Check actual script calls. |
+
+The `signals` list describes visible metadata. Inspection never opens archives or executes external code. A standalone XP3 mount cannot see unmounted siblings. Executable and module lists each retain up to 128 entries, with excess counted in `omitted`. A matching `registered` name does not guarantee full API support. An empty checklist does not establish playability.
+
 ### Optional KRZ compatibility
 
 Both URL parameters default to off and work independently. Append `&krzCompat=1&krzDiag=1` to an existing game query to enable both.

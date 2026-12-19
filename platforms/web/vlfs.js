@@ -834,6 +834,75 @@
             return this._lowerIndex.get(path.toLowerCase()) || null;
         },
 
+        // Only examine metadata in the selected project and KR plugin search
+        // directories. Never open a file, fetch a range, or infer an engine
+        // version from XP3, a signature sidecar, or a DLL name.
+        preflight(path) {
+            const entry = this.resolveCase(path) || normPath(path);
+            const directory = this._dirs.has(entry);
+            const root = directory ? entry : dirname(entry);
+            const report = {
+                entry, root, xp3Count: 0, signatureCount: 0,
+                scripts: [], executables: [], modules: [], omitted: 0,
+                signals: [], checks: [], registryChecked: false
+            };
+            const signals = new Set();
+            const include = (list, item) => {
+                if (list.length < 128) list.push(item);
+                else report.omitted++;
+            };
+            const selected = this._entries.get(entry);
+            if (!directory && !selected) signals.add('entry-not-indexed');
+            if (selected && selected.size === 0) signals.add('empty-entry');
+            for (const sub of ['', 'plugin', 'system']) {
+                const folder = sub ? root + '/' + sub : root;
+                for (const file of this.listdir(folder) || []) {
+                    if (file.isDir) continue;
+                    const name = file.name.toLowerCase();
+                    if (!sub) {
+                        if (name.endsWith('.xp3')) report.xp3Count++;
+                        if (name.endsWith('.sig')) report.signatureCount++;
+                        if (name.endsWith('.exe')) include(report.executables, file.name);
+                        if (['startup.tjs', 'patch.tjs', 'afterstartup.tjs'].includes(name))
+                            report.scripts.push(name);
+                    }
+                    if (sub === 'system' && name === 'initialize.tjs')
+                        report.scripts.push('system/initialize.tjs');
+                    if (!/\.(dll|tpm)$/.test(name)) continue;
+                    const autoload = name.endsWith('.tpm');
+                    if (autoload) signals.add('native-autoload');
+                    if (/^(steam_api(64)?|krkrsteam|steamdrawdevice)\.dll$/.test(name))
+                        signals.add('steam-components');
+                    include(report.modules, {
+                        path: sub ? sub + '/' + file.name : file.name,
+                        name, autoload, registered: null
+                    });
+                }
+            }
+            if (report.executables.length) signals.add('windows-executable');
+            if (report.signatureCount) signals.add('signature-files');
+            if (report.omitted) signals.add('inventory-truncated');
+            report.signals = Array.from(signals);
+            if (signals.has('empty-entry') || signals.has('entry-not-indexed'))
+                report.checks.push('verify-entry');
+            if (signals.has('native-autoload'))
+                report.checks.push('verify-tpm-support');
+            if (report.executables.length && report.signatureCount)
+                report.checks.push('verify-native-environment');
+            return report;
+        },
+
+        // Registration by basename is evidence only. Native TPM path lookup,
+        // plugin behavior and actual script usage are separate questions.
+        checkModules(report, keys) {
+            const registered = new Set(keys);
+            for (const item of report.modules) item.registered = registered.has(item.name);
+            if (report.modules.some(m => !m.registered && !m.autoload) &&
+                !report.checks.includes('verify-plugin-usage'))
+                report.checks.push('verify-plugin-usage');
+            report.registryChecked = true;
+        },
+
         listdir(path) {
             path = normPath(path);
             var children = this._dirs.get(path);
