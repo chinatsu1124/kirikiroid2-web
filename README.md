@@ -164,6 +164,16 @@ Named save spaces persist in IndexedDB and support ZIP import/export. During man
 
 The default eager mode for remote ZIPs can store all entries in OPFS and reuse them after a strong ETag / `304` validation on the next launch. Lazy mode reads and extracts on demand. OPFS game caches and IndexedDB saves are separate; clearing site data affects both, so export important saves first.
 
+### Optional KRZ compatibility
+
+Both URL parameters default to off and work independently. Append `&krzCompat=1&krzDiag=1` to an existing game query to enable both.
+
+- `krzCompat=1` preloads fstat and json. `Plugins.canLink("json.dll")` checks registration without loading a plugin or guaranteeing its functionality. Unmarked files with no explicit encoding are tried separately as UTF-8, Shift_JIS and GBK, in that order. Ambiguous input can be misidentified.
+- The JSON port provides `Scripts.evalJSON`, `evalJSONStorage`, `toJSONString` and `saveJSON`. Booleans use TJS integers. Web writes UTF-8 and limits nesting to 128. The KR2 VM and preprocessor flags remain unchanged.
+- `krzDiag=1` logs startup phases, entry and fallback, plugin and member misses, storage and decoding errors, dialogs and exceptions. Inspect `globalThis.krkrStartupDiagnostics` or filter the console for `[krkr-startup]`. Review paths and dialog text before sharing. Scripts may handle failures internally. The `end` phase only marks completion of the startup routine.
+
+The [browser smoke test](tests/web/krz/README.md) covers all four combinations.
+
 ## Development and verification
 
 | Path | Contents |

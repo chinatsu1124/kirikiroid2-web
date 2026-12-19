@@ -8,6 +8,7 @@
 //---------------------------------------------------------------------------
 // TJS2's C++ exception class and exception message
 //---------------------------------------------------------------------------
+#include "../common/WebCompatibility.h"
 #include "tjsCommHead.h"
 
 #include "tjsScriptBlock.h"
@@ -257,6 +258,9 @@ namespace TJS {
 
         switch(hr) {
             case TJS_E_MEMBERNOTFOUND: {
+#ifdef __EMSCRIPTEN__
+                WebCompatibility::record("missing-member", name);
+#endif
                 if(name) {
                     ttstr str(TJSMemberNotFound);
                     str.Replace(TJS_W("%1"), name);

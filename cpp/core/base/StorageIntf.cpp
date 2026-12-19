@@ -8,6 +8,7 @@
 //---------------------------------------------------------------------------
 // Universal Storage System
 //---------------------------------------------------------------------------
+#include "../common/WebCompatibility.h"
 #include "tjsCommHead.h"
 
 #include <algorithm>
@@ -1193,8 +1194,12 @@ ttstr TVPGetPlacedPath(const ttstr &name) {
 //---------------------------------------------------------------------------
 ttstr TVPSearchPlacedPath(const ttstr &name) {
     ttstr place = TVPGetPlacedPath(name);
-    if(place.IsEmpty())
+    if(place.IsEmpty()) {
+#ifdef __EMSCRIPTEN__
+        WebCompatibility::record("missing-storage", name.c_str());
+#endif
         TVPThrowExceptionMessage(TVPCannotFindStorage, name);
+    }
     return place;
 }
 //---------------------------------------------------------------------------
@@ -1238,6 +1243,9 @@ static tTJSBinaryStream *_TVPCreateStream(const ttstr &_name,
         TVPStorageTrace("storage.createStream.miss", _name, {}, false, true);
         if(access >= 1)
             TVPRemoveFromStorageCache(_name);
+#ifdef __EMSCRIPTEN__
+        WebCompatibility::record("open-error", _name.c_str());
+#endif
         TVPThrowExceptionMessage(TVPCannotOpenStorage, _name);
     }
 

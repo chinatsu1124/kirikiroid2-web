@@ -9,6 +9,7 @@
 // TJS2 Script Managing
 //---------------------------------------------------------------------------
 
+#include "../common/WebCompatibility.h"
 #include "tjsCommHead.h"
 #include "tjsDictionary.h"
 
@@ -969,6 +970,9 @@ void TVPOpenPatchLibUrl();
 // TVPExecuteStartupScript
 //---------------------------------------------------------------------------
 void TVPExecuteStartupScript() {
+#ifdef __EMSCRIPTEN__
+    WebCompatibility::record("phase", u"patch");
+#endif
     ttstr strPatchError;
     try {
         ttstr patch = TVPGetAppPath() + "patch.tjs";
@@ -999,6 +1003,9 @@ void TVPExecuteStartupScript() {
     }
 
     if(!strPatchError.IsEmpty()) {
+#ifdef __EMSCRIPTEN__
+        WebCompatibility::record("patch-error", strPatchError.c_str());
+#endif
         ttstr msg =
             LocaleConfigManager::GetInstance()->GetText("startup_patch_fail");
         msg += "\n";
@@ -1017,6 +1024,10 @@ void TVPExecuteStartupScript() {
     // execute "startup.tjs"
     try {
 
+#ifdef __EMSCRIPTEN__
+        WebCompatibility::record("phase", u"startup");
+        WebCompatibility::record("entry", TVPStartupScriptName.c_str());
+#endif
         ttstr place(TVPSearchPlacedPath(TVPStartupScriptName));
         spdlog::info("Loading startup script: {}", place.AsStdString());
         TVPStartupSuccess = false;
@@ -1026,6 +1037,9 @@ void TVPExecuteStartupScript() {
             TVPExecuteStorage(TVPStartupScriptName);
             TVPStartupSuccess = true;
         } catch(...) {
+#ifdef __EMSCRIPTEN__
+            WebCompatibility::record("entry-error", TVPStartupScriptName.c_str());
+#endif
             if(!TVPIsExistentStorage(TJS_W("system/Initialize.tjs"))) {
                 throw;
             }
@@ -1033,15 +1047,25 @@ void TVPExecuteStartupScript() {
         if(!TVPStartupSuccess) {
             // try direct execute initialize.tjs to compatible for
             // some patch
+#ifdef __EMSCRIPTEN__
+            WebCompatibility::record("phase", u"fallback");
+            WebCompatibility::record("entry", u"system/Initialize.tjs");
+#endif
             TVPExecuteStorage(TJS_W("system/Initialize.tjs"));
             TVPStartupSuccess = true;
         }
+#ifdef __EMSCRIPTEN__
+        WebCompatibility::record("phase", u"after-startup");
+#endif
         spdlog::info("Startup script ended.");
         try {
             ttstr patch = TVPGetAppPath() + "AfterStartup.tjs";
             if(TVPIsExistentStorageNoSearch(patch))
                 TVPExecuteStorage(patch);
         } catch(...) {
+#ifdef __EMSCRIPTEN__
+        WebCompatibility::record("patch-error", u"AfterStartup.tjs");
+#endif
         }
     }
     TJS_CONVERT_TO_TJS_EXCEPTION

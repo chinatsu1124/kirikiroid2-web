@@ -40,6 +40,8 @@
 #define strcasecmp _stricmp
 #endif
 
+#include "../common/WebCompatibility.h"
+
 void TVPLoadPlugin(const ttstr &name) {
     // Autoload and Plugins.link both pass their complete ttstr key directly to
     // the public NCB loader and ignore its bool.  The autoload scanner below
@@ -105,6 +107,12 @@ void TVPLoadInternalPlugins() {
     // borrowed-pointer copy of every registrar to each internal module list.
     ncbAutoRegister::AllRegist();
     ncbAutoRegister::LoadModule(TJS_W("xp3filter.dll"));
+#ifdef __EMSCRIPTEN__
+    if(WebCompatibility::krz) {
+        ncbAutoRegister::LoadModule(TJS_W("fstat.dll"));
+        ncbAutoRegister::LoadModule(TJS_W("json.dll"));
+    }
+#endif
 }
 
 void tvpLoadPlugins() {
@@ -305,6 +313,18 @@ tTJSNativeClass *TVPCreateNativeClass_Plugins() {
     //-- methods
 
     //----------------------------------------------------------------------
+#ifdef __EMSCRIPTEN__
+    // Report exact registered keys without loading a plugin.
+    if(WebCompatibility::krz) {
+        TJS_BEGIN_NATIVE_METHOD_DECL(canLink) {
+            if(numparams < 1) return TJS_E_BADPARAMCOUNT;
+            ttstr name = *param[0];
+            if(result) *result = (tjs_int)ncbAutoRegister::HasModule(name.AsLowerCase());
+            return TJS_S_OK;
+        }
+        TJS_END_NATIVE_STATIC_METHOD_DECL_OUTER(cls, canLink)
+    }
+#endif
     TJS_BEGIN_NATIVE_METHOD_DECL(/*func. name*/ link) {
 
         if(numparams < 1)

@@ -1,0 +1,32 @@
+// Standalone smoke project. Use a disposable Web save directory.
+var report = "";
+function smoke(label, value) { report += label + "=" + value + "\n"; }
+smoke("canLink", typeof Plugins.canLink);
+smoke("fstat", typeof Storages.fstat);
+smoke("json", typeof Scripts.evalJSON);
+if(typeof Plugins.canLink == "Object") {
+    var before = Plugins.getList().count;
+    smoke("registered", Plugins.canLink("JSON.DLL"));
+    smoke("unknown", Plugins.canLink("missing-smoke.dll"));
+    smoke("unchanged", before == Plugins.getList().count);
+    smoke("size", Storages.fstat(Storages.getPlacedPath("fixture.json")).size);
+    smoke("utf", Scripts.evalStorage("utf.tjs"));
+    smoke("sjis", Scripts.evalStorage("sjis.tjs"));
+    try {
+        var sample = Scripts.evalJSON('{"x":[true,false,null,3.5,"\\u65e5"]}');
+        var decoded = Scripts.evalJSON(Scripts.toJSONString(sample, 1));
+        smoke("roundtrip", decoded.x[0]+":"+decoded.x[1]+":"+Scripts.toJSONString(decoded.x[2])+":"+decoded.x[3]+":"+decoded.x[4]);
+        smoke("extended", Scripts.evalJSON("/*a*/{'k'=>[1,,3;];}").k[2]);
+        smoke("storage", Scripts.evalJSONStorage("fixture.json").n);
+        smoke("utf8", Scripts.evalJSONStorage("fixture.json", true).n);
+        var dest = System.dataPath + "krz-smoke.json";
+        Scripts.saveJSON(dest, sample, true, 1);
+        smoke("saved", Scripts.evalJSONStorage(dest,true).x[4]);
+    } catch(e) { smoke("failure", e.message); }
+    try { Scripts.evalJSON("[}"); smoke("invalid", "accepted"); }
+    catch(e) { smoke("invalid", "rejected"); }
+}
+try { Scripts.evalStorage("missing-smoke.tjs"); } catch(e) {}
+try { System.missingSmoke(); } catch(e) {}
+Plugins.link("missing-smoke.dll");
+System.inform(report);

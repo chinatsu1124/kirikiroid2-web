@@ -130,7 +130,9 @@ add_subdirectory(psbfile)
 add_subdirectory(layerex_draw)
 add_subdirectory(motionplayer)
 
-#add_subdirectory(json)
+if(EMSCRIPTEN)
+    target_sources(${PROJECT_NAME} PRIVATE json/jsonPlugin.cpp)
+endif()
 add_subdirectory(fstat)
 #add_subdirectory(steam)
 #add_subdirectory(DrawDeviceForSteam)
@@ -140,7 +142,7 @@ target_link_libraries(${PROJECT_NAME} PUBLIC
         layerExDraw
         motionplayer
         fstat
-#        json steam DrawDeviceForSteam
+#        steam DrawDeviceForSteam
 )
 
 # Monolithic native builds link these plugin translation units directly into

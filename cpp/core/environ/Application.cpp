@@ -1,3 +1,4 @@
+#include "../common/WebCompatibility.h"
 #include "tjsCommHead.h"
 
 #include <algorithm>
@@ -300,6 +301,9 @@ tTVPApplication::~tTVPApplication() {
 bool tTVPApplication::StartApplication(ttstr path) {
     //	_set_se_translator(se_translator_function);
 
+#ifdef __EMSCRIPTEN__
+    WebCompatibility::begin();
+#endif
     ArgC = 0;
     ArgV = nullptr;
     TVPTerminateCode = 0;
@@ -339,6 +343,9 @@ bool tTVPApplication::StartApplication(ttstr path) {
 
         image_load_thread_ = new tTVPAsyncImageLoader();
 
+#ifdef __EMSCRIPTEN__
+        WebCompatibility::record("phase", u"plugins");
+#endif
         tvpLoadPlugins(); // load plugin module *.tpm
         TVPSystemInit();
 
@@ -354,9 +361,14 @@ bool tTVPApplication::StartApplication(ttstr path) {
         image_load_thread_->Resume();
 
         TVPInitializeStartupScript();
+#ifdef __EMSCRIPTEN__
+        WebCompatibility::record("phase", u"end");
+#endif
         _project_startup = true;
     } catch(const EAbort &) {
-        // nothing to do
+#ifdef __EMSCRIPTEN__
+        WebCompatibility::record("phase", u"aborted");
+#endif
     } catch(const Exception &exception) {
         TVPOnError();
         if(!TVPSystemUninitCalled)
@@ -488,6 +500,10 @@ void tTVPApplication::BringToFront() {
 }
 #endif
 void tTVPApplication::ShowException(const ttstr &e) {
+#ifdef __EMSCRIPTEN__
+    WebCompatibility::record("exception", e.c_str());
+    WebCompatibility::record("phase", u"failed");
+#endif
     TVPShowSimpleMessageBox(e, TVPGetErrorDialogTitle());
     TVPSystemUninit();
     TVPExitApplication(0);

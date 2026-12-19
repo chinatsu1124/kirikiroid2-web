@@ -164,6 +164,16 @@ WebDAV 认证参数会被页面从地址栏移除，但初次页面请求仍可�
 
 远程 ZIP 的默认 eager 模式可将全部条目存入 OPFS，并在下次启动通过强 ETag / `304` 校验后复用；lazy 模式按需读取、解压。OPFS 游戏缓存与 IndexedDB 存档是独立数据；清除站点数据会影响二者，重要存档应先导出。
 
+### 可选的 KRZ 兼容模式
+
+两个 URL 参数均默认关闭，可独立使用。已有游戏 URL 可追加 `&krzCompat=1&krzDiag=1`。
+
+- `krzCompat=1` 在启动前加载 fstat 和 json，提供 `Plugins.canLink("json.dll")`。它按注册名查询，不加载插件，也不保证插件完整实现。无 BOM 且没有指定编码时，每个文件依次尝试 UTF-8、Shift_JIS 和 GBK。多种编码都能解码的文本可能被误判。
+- JSON 接口包括 `Scripts.evalJSON`、`evalJSONStorage`、`toJSONString` 和 `saveJSON`。布尔值按 TJS 整数处理，Web 保存统一使用 UTF-8，嵌套深度上限为 128。该模式保留 KR2 虚拟机和预处理标志。
+- `krzDiag=1` 在控制台输出 `[krkr-startup]`，可查看 `globalThis.krkrStartupDiagnostics`。记录启动阶段、入口和回退、插件和成员查找失败、存储和解码错误、弹窗与异常。记录可能包含路径和弹窗文字，分享前请检查。脚本可能自行处理错误，`end` 只表示启动流程执行结束。
+
+[浏览器回归测试](tests/web/krz/README.md)覆盖两个开关的四种组合。
+
 ## 开发与验证
 
 | 路径 | 内容 |

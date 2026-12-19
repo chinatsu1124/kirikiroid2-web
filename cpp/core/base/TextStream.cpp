@@ -1,3 +1,5 @@
+#include "../common/WebCompatibility.h"
+
 #include <cstdint>
 #include <zlib.h>
 #include <optional>
@@ -83,6 +85,25 @@ static void TVPDecodeNarrowText(const std::vector<std::uint8_t> &raw,
         TVPThrowExceptionMessage(TJSNarrowToWideConversionError);
     }
 
+#ifdef __EMSCRIPTEN__
+    // Only for unmarked text without an explicit script encoding.
+    if(WebCompatibility::krz) {
+        if(raw.empty()) {
+            decoded.clear();
+            return;
+        }
+        try {
+            decoded = boost::locale::conv::utf_to_utf<char16_t>(
+                reinterpret_cast<const char *>(raw.data()),
+                reinterpret_cast<const char *>(raw.data()+raw.size()),
+                boost::locale::conv::stop);
+            return;
+        } catch(const boost::locale::conv::conversion_error &) {}
+        if(TVPDecodeNarrowText(raw, sjis_mbtowc, decoded) ||
+           TVPDecodeNarrowText(raw, gbk_mbtowc, decoded)) return;
+        TVPThrowExceptionMessage(TJSNarrowToWideConversionError);
+    }
+#endif
     if(TVPDecodeNarrowText(raw, sjis_mbtowc, decoded))
         return;
     if(TVPDecodeNarrowText(raw, TVPUtf8MbToWc, decoded)) {
@@ -210,7 +231,16 @@ public:
         // libkrkr2.so sub_8F60B0 @ 0x8F60B0: after encrypted/BOM formats,
         // ordinary text is decoded only through sub_8F5244's converter chain.
         if(encoding.empty()) {
+#ifdef __EMSCRIPTEN__
+            try {
+                TVPDecodeNarrowText(raw, _buffer);
+            } catch(...) {
+                WebCompatibility::record("text-decode", name.c_str());
+                throw;
+            }
+#else
             TVPDecodeNarrowText(raw, _buffer);
+#endif
             return;
         }
 

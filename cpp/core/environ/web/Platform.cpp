@@ -1,3 +1,4 @@
+#include "../../common/WebCompatibility.h"
 #include "Platform.h"
 
 #ifdef __EMSCRIPTEN__
@@ -95,6 +96,7 @@ EM_JS(int, web_confirm, (const char* msg, const char* title), {
 
 int TVPShowSimpleMessageBox(const ttstr &text, const ttstr &caption,
                             const std::vector<ttstr> &vecButtons) {
+    WebCompatibility::record("dialog", text.c_str());
     auto msg = text.AsStdString();
     auto cap = caption.AsStdString();
     if (vecButtons.size() <= 1) {

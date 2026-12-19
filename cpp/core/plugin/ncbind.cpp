@@ -1,3 +1,4 @@
+#include "../common/WebCompatibility.h"
 #include "ncbind.hpp"
 #include <set>
 
@@ -18,6 +19,9 @@ std::map<ttstr, ncbAutoRegister::INTERNAL_PLUGIN_LISTS > ncbAutoRegister::_inter
 bool ncbAutoRegister::LoadModule(const ttstr &_name)
 {
 	ttstr name = _name.AsLowerCase();
+#ifdef __EMSCRIPTEN__
+    if(!WebCompatibility::krz && name == TJS_W("json.dll")) return false;
+#endif
 	// already load
     if (TVPRegisteredPlugins.find(name) != TVPRegisteredPlugins.end())
 		return false;
@@ -31,5 +35,8 @@ bool ncbAutoRegister::LoadModule(const ttstr &_name)
 		TVPRegisteredPlugins.insert(name);
 		return true;
 	}
+#ifdef __EMSCRIPTEN__
+    WebCompatibility::record("missing-plugin", name.c_str());
+#endif
 	return false;
 }
