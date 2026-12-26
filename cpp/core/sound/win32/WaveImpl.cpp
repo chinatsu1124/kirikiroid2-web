@@ -111,8 +111,13 @@ void TVPDispatchWaveSoundMain(std::function<void()> continuation) {
         continuation();
         return;
     }
+    // These callbacks take sound locks (including the buffer list lock
+    // when scheduling labels). A mixer holding that lock may itself be
+    // proxying an audio call to the main thread. Keep the system queue
+    // available to service it while the main thread waits for the lock.
+    static emscripten::ProxyingQueue waveQueue;
     auto *task = new std::function<void()>(std::move(continuation));
-    if(!emscripten_proxy_async(emscripten_proxy_get_system_queue(),
+    if(!waveQueue.queue || !emscripten_proxy_async(waveQueue.queue,
                               emscripten_main_runtime_thread_id(),
                               TVPRunWaveSoundMainContinuation, task))
         TVPRunWaveSoundMainContinuation(task);
