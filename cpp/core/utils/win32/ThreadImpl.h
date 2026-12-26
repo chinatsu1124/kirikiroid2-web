@@ -13,19 +13,25 @@
 
 #include "tjsNative.h"
 #include "ThreadIntf.h"
+#include <atomic>
 #include <condition_variable>
+#include <memory>
 #include <thread>
 
 //---------------------------------------------------------------------------
 // tTVPThread
 //---------------------------------------------------------------------------
 class tTVPThread {
-    bool Terminated;
+    std::atomic<bool> Terminated;
     std::thread Handle;
     // DWORD ThreadId;
     std::mutex _mutex; // for suspend
     std::condition_variable _cond;
     bool Suspended;
+    // Outlives the object: set as the very last act of the thread.
+    std::shared_ptr<std::atomic<bool>> Exited;
+    // Owner + running thread, see Retire().
+    std::atomic<int> Holders{ 2 };
 
     static void * /*__stdcall*/ StartProc(void *arg);
 
@@ -42,6 +48,12 @@ public:
 
 protected:
     virtual void Execute() = 0;
+
+    // Lets go of a thread that was already told to terminate, without waiting
+    // for it. Whoever is last (this call or the thread) deletes the object, so
+    // the thread never wakes up inside freed memory. Do not touch the object
+    // afterwards.
+    void Retire();
 
 public:
     void WaitFor();

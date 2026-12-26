@@ -31,12 +31,24 @@
 
 #include <thread>
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#include <emscripten/threading.h>
+
+// Hands the browser thread back for a moment (JSPI). The thread being waited
+// for may itself need the browser event loop to finish a file read.
+EM_ASYNC_JS(void, TVPYieldToBrowser, (), {
+    await new Promise((resolve) => setTimeout(resolve, 1));
+});
+#endif
+
 //---------------------------------------------------------------------------
 // tTVPThread : a wrapper class for thread
 //---------------------------------------------------------------------------
 tTVPThread::tTVPThread(bool suspended) {
     Terminated = false;
     Suspended = suspended;
+    Exited = std::make_shared<std::atomic<bool>>(false);
 
     try {
         Handle = std::thread([this] { StartProc(this); });
@@ -54,20 +66,44 @@ tTVPThread::~tTVPThread() {
 //---------------------------------------------------------------------------
 void *tTVPThread::StartProc(void *arg) {
     auto *_this = (tTVPThread *)arg;
-    if(_this->Suspended) {
+    auto exited = _this->Exited;
+    {
         std::unique_lock lk(_this->_mutex);
-        _this->_cond.wait(lk);
+        _this->_cond.wait(lk, [_this] { return !_this->Suspended; });
     }
     _this->Execute();
     TVPOnThreadExited();
+    if(_this->Holders.fetch_sub(1) == 1)
+        delete _this;
+    *exited = true;
     return nullptr;
 }
 
 //---------------------------------------------------------------------------
 void tTVPThread::WaitFor() {
+#ifdef __EMSCRIPTEN__
+    // The handle is detached, so join() is not available. Returning early
+    // here lets the destructor free the mutex and the events under a thread
+    // that is still using them, which corrupts whatever is allocated next.
+    const auto exited = Exited;
+    const double limit = emscripten_get_now() + 5000;
+    while(!*exited && emscripten_get_now() < limit) {
+        if(emscripten_is_main_runtime_thread())
+            TVPYieldToBrowser();
+        else
+            emscripten_thread_sleep(1);
+    }
+#else
     if(Handle.joinable()) {
         Handle.join();
     }
+#endif
+}
+
+//---------------------------------------------------------------------------
+void tTVPThread::Retire() {
+    if(Holders.fetch_sub(1) == 1)
+        delete this;
 }
 
 //---------------------------------------------------------------------------
@@ -88,6 +124,7 @@ void tTVPThread::SetPriority(tTVPThreadPriority pri) {
 // }
 //---------------------------------------------------------------------------
 void tTVPThread::Resume() {
+    std::unique_lock lk(_mutex);
     Suspended = false;
     _cond.notify_one();
     // while((tjs_int32)ResumeThread(Handle) > 1) ;

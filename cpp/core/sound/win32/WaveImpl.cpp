@@ -1613,11 +1613,11 @@ tTVPWaveSoundBufferThread::tTVPWaveSoundBufferThread() :
 //---------------------------------------------------------------------------
 tTVPWaveSoundBufferThread::~tTVPWaveSoundBufferThread() {
     SetPriority(ttpNormal);
+    Terminate();
     Resume();
     Event.Set();
     WaitFor();
     EventQueue.Deallocate();
-    Terminate();
 }
 
 //---------------------------------------------------------------------------
@@ -1889,7 +1889,8 @@ class tTVPWaveSoundBufferDecodeThread : public tTVPThread {
 public:
     tTVPWaveSoundBufferDecodeThread(tTJSNI_WaveSoundBuffer *owner);
 
-    ~tTVPWaveSoundBufferDecodeThread() override;
+    // Stops decoding for the owner and lets the thread free itself.
+    void Release();
 
     void Execute() override;
 
@@ -1912,13 +1913,13 @@ tTVPWaveSoundBufferDecodeThread::tTVPWaveSoundBufferDecodeThread(
 }
 
 //---------------------------------------------------------------------------
-tTVPWaveSoundBufferDecodeThread::~tTVPWaveSoundBufferDecodeThread() {
+void tTVPWaveSoundBufferDecodeThread::Release() {
     SetPriority(TVPDecodeThreadHighPriority);
-    Running = false;
+    Interrupt(); // from here on the thread no longer touches Owner
     Terminate();
     Resume();
-    // Event.Set();
-    WaitFor();
+    Event.Set();
+    Retire();
 }
 //---------------------------------------------------------------------------
 #define TVP_WSB_DECODE_THREAD_SLEEP_TIME 110
@@ -1933,6 +1934,9 @@ void tTVPWaveSoundBufferDecodeThread::Execute() {
 
             if(Running) {
                 volatile tTJSCriticalSectionHolder cs_holder(OneLoopCS);
+                // Interrupt() may have won the lock; Owner can be gone.
+                if(!Running)
+                    break;
 #ifdef __EMSCRIPTEN__
                 // Android Execute@0x970154 invokes FillL2Buffer synchronously.
                 // Web keeps the same one-loop exclusion/lifetime but waits for
@@ -1944,11 +1948,11 @@ void tTVPWaveSoundBufferDecodeThread::Execute() {
                 bool filled = false;
                 Owner->FillL2BufferAsync(
                     false, true, [&](bool value) {
-                        {
-                            std::lock_guard<std::mutex> lock(completionMutex);
-                            filled = value;
-                            completed = true;
-                        }
+                        // Notify under the lock: both objects live on the
+                        // waiting stack and are gone once it sees completed.
+                        std::lock_guard<std::mutex> lock(completionMutex);
+                        filled = value;
+                        completed = true;
                         completionCondition.notify_one();
                     });
                 {
@@ -2102,7 +2106,7 @@ void tTJSNI_WaveSoundBuffer::Invalidate() {
     DestroySoundBuffer();
 
     if(Thread) {
-        delete Thread, Thread = nullptr;
+        Thread->Release(), Thread = nullptr;
     }
 
 
@@ -2620,7 +2624,10 @@ void tTJSNI_WaveSoundBuffer::FillL2BufferAsync(
     if(!fromdecodethread && Thread->GetRunning())
         Thread->SetPriority(ttpHighest);
 
-    iTJSDispatch2 *keepAlive = Owner;
+    // TJS reference counts are not atomic, so the decode thread must not touch
+    // them. It does not need to: Interrupt() waits for its loop (OneLoopCS)
+    // before the owner goes away.
+    iTJSDispatch2 *keepAlive = fromdecodethread ? nullptr : Owner;
     if(keepAlive)
         keepAlive->AddRef();
 
