@@ -69,7 +69,8 @@ def regression(root):
     lock = Path('/mnt/d/mangekyo_data/agent_work/control/browser_lock.sh')
     prefix = ['bash', lock, 'kr2-release', '5'] if lock.is_file() else []
     run(root, *prefix, 'python3', 'tests/web/check_wave_queue.py', WAVE)
-    return tests + ['built-vlfs', 'font_names_test.cpp', 'check_wave_queue.py']
+    run(root, *prefix, 'python3', 'tests/web/check_bpg.py')
+    return tests + ['built-vlfs', 'font_names_test.cpp', 'check_wave_queue.py', 'check_bpg.py']
 
 
 def archive(repo, src, dest, jszip, note, previous, targets):

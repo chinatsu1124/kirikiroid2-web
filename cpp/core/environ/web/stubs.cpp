@@ -9,22 +9,12 @@
 
 extern "C" const IID IID_IUnknown = {0, 0, 0, {0}};
 
-void TVPLoadBPG(void *formatdata, void *callbackdata,
-                tTVPGraphicSizeCallback sizecallback,
-                tTVPGraphicScanLineCallback scanlinecallback,
-                tTVPMetaInfoPushCallback metainfopushcallback,
-                tTJSBinaryStream *src, tjs_int keyidx,
-                tTVPGraphicLoadMode mode) {}
-
 void TVPLoadJXR(void *formatdata, void *callbackdata,
                 tTVPGraphicSizeCallback sizecallback,
                 tTVPGraphicScanLineCallback scanlinecallback,
                 tTVPMetaInfoPushCallback metainfopushcallback,
                 tTJSBinaryStream *src, tjs_int keyidx,
                 tTVPGraphicLoadMode mode) {}
-
-void TVPLoadHeaderBPG(void *formatdata, tTJSBinaryStream *src,
-                      iTJSDispatch2 **dic) {}
 
 void TVPLoadHeaderJXR(void *formatdata, tTJSBinaryStream *src,
                       iTJSDispatch2 **dic) {}

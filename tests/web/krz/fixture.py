@@ -10,15 +10,18 @@ def chunk(tag, data):
 
 
 def build():
-    content = bytearray()
-    index = bytearray()
-    files = {
+    return build_archive({
         "startup.tjs": Path(__file__).with_name("startup.tjs").read_bytes(),
         "membership.tjs": Path(__file__).with_name("membership.tjs").read_bytes(),
         "fixture.json": b'{"n":42}',
         "utf.tjs": '"日本語"'.encode(),
         "sjis.tjs": '"日本語"'.encode("cp932"),
-    }
+    })
+
+
+def build_archive(files):
+    content = bytearray()
+    index = bytearray()
     for name, data in files.items():
         n = len(data)
         info = pack("<IQQH", 0, n, n, len(name)) + name.encode("utf-16le")

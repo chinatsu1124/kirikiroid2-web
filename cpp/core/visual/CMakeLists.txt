@@ -91,7 +91,11 @@ target_link_libraries(${PROJECT_NAME} INTERFACE WebP::webp WebP::webpdecoder Web
 if(NOT EMSCRIPTEN)
     target_link_libraries(${PROJECT_NAME} PRIVATE libbpg)
 else()
-    target_compile_definitions(${PROJECT_NAME} PRIVATE -DKRKR2_NO_BPG -DKRKR2_NO_FFMPEG)
+    set(web_bpg_dir "${CMAKE_SOURCE_DIR}/platforms/web/bpg")
+    add_subdirectory("${web_bpg_dir}" web_bpg)
+    target_sources(${PROJECT_NAME} PRIVATE "${web_bpg_dir}/LoadBPG.cpp")
+    target_link_libraries(${PROJECT_NAME} PRIVATE krkr2_web_bpg)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE -DKRKR2_NO_FFMPEG)
 endif()
 
 find_package(cocos2dx CONFIG REQUIRED)
