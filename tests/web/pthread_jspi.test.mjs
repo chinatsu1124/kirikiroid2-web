@@ -205,3 +205,37 @@ for (const kind of ['constructor', 'error', 'messageerror', 'rejection', 'run'])
   assert.equal(checks, 1);
 }
 console.log('pthread JSPI worker reservation, reuse, proxy, failure and exit tests passed');
+
+// Speculative workers must neither run application code nor enter the pool
+// before loading. A real create while warming gets its own worker.
+{
+  const s = setup();
+  const warm = s.context.krkrWarmWorker(2);
+  assert.equal(await s.context.krkrWarmWorker(2), false);
+  assert.equal(s.pthread.unusedWorkers.length, 0);
+  const real = s.create(401);
+  s.workers[1].loaded();
+  assert.equal(await real, 0);
+  s.workers[0].loaded();
+  assert.equal(await warm, true);
+  assert.equal(s.workers[0].runs.length, 0);
+  assert.equal(await s.context.krkrWarmWorker(2), false);
+  assert.equal(s.create(402), 0);
+  assert.equal(s.pthread.pthreads[402], s.workers[0]);
+}
+{
+  const s = setup();
+  const warm = s.context.krkrWarmWorker(1);
+  s.pthread.terminateAllThreads();
+  assert.equal(await warm, false);
+  assert.equal(s.workers[0].terminations, 1);
+  assert.equal(s.pthread.unusedWorkers.length, 0);
+}
+{
+  const s = setup();
+  const warm = s.context.krkrWarmWorker(1);
+  s.workers[0].loadRejected(new Error('no capacity'));
+  assert.equal(await warm, false);
+  assert.equal(s.workers[0].terminations, 1);
+  assert.equal(s.pthread.unusedWorkers.length, 0);
+}

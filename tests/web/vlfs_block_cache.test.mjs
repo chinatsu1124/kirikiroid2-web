@@ -201,3 +201,102 @@ test("large reads bypass the block cache without changing returned data", async 
     assert.equal(vlfs._blockCache.size, 0);
     vlfs.close(fd);
 });
+
+function openRemoteZipFixture(vlfs) {
+    const {entry, fd} = openFixture(vlfs, "/remote.xp3");
+    Object.assign(entry, {
+        kind: "zip", method: 0, zipSource: {kind: "remote"}, dataOffset: 1234
+    });
+    const requests = [];
+    vlfs._readZipSourceBytes = async (_source, start, length) => {
+        const offset = start - entry.dataOffset;
+        requests.push([offset, length]);
+        return fixture.subarray(offset, offset + length);
+    };
+    return {fd, requests};
+}
+
+test("a remote ZIP direct read reuses a cached unaligned prefix", async () => {
+    const vlfs = loadVLFS();
+    const {fd, requests} = openRemoteZipFixture(vlfs);
+    await vlfs.read(fd, 11);
+    const offset = 123;
+    vlfs.seek(fd, offset, 0);
+    assertBytes(await vlfs.read(fd, 2 * BLOCK_SIZE), offset, 2 * BLOCK_SIZE);
+    assert.deepEqual(requests, [[0, BLOCK_SIZE], [BLOCK_SIZE, BLOCK_SIZE + offset]]);
+    assert.equal(vlfs.seek(fd, 0, 1), offset + 2 * BLOCK_SIZE);
+    assertCacheValid(vlfs);
+    vlfs.close(fd);
+});
+
+test("a direct read entirely in the remote ZIP cache does not fetch", async () => {
+    const vlfs = loadVLFS();
+    const {fd, requests} = openRemoteZipFixture(vlfs);
+    vlfs.seek(fd, BLOCK_SIZE - 1, 0);
+    await vlfs.read(fd, 2);
+    vlfs.seek(fd, 0, 0);
+    assertBytes(await vlfs.read(fd, 2 * BLOCK_SIZE), 0, 2 * BLOCK_SIZE);
+    assert.equal(requests.length, 2);
+    assertCacheValid(vlfs);
+    vlfs.close(fd);
+});
+
+test("a short direct tail does not advance the remote ZIP cursor", async () => {
+    const vlfs = loadVLFS();
+    const {fd} = openRemoteZipFixture(vlfs);
+    await vlfs.read(fd, 1);
+    const read = vlfs._readZipSourceBytes;
+    vlfs._readZipSourceBytes = async () => new Uint8Array(1);
+    await assert.rejects(vlfs.read(fd, 2 * BLOCK_SIZE), /short or invalid direct read/);
+    assert.equal(vlfs.seek(fd, 0, 1), 1);
+    vlfs._readZipSourceBytes = read;
+    assertBytes(await vlfs.read(fd, 2 * BLOCK_SIZE), 1, 2 * BLOCK_SIZE);
+    assertCacheValid(vlfs);
+    vlfs.close(fd);
+});
+
+test("remote direct reads share in-flight work, never writable results", async () => {
+    const v = loadVLFS();
+    const {fd, requests} = openRemoteZipFixture(v);
+    const other = v.open('/remote.xp3', 0);
+    const len = 2 * BLOCK_SIZE;
+    const [a,b] = await Promise.all([v.read(fd, len), v.read(other, len)]);
+    a[0] ^= 1;
+    assertBytes(b, 0, len);
+    v.seek(fd, 0, 0);
+    assertBytes(await v.read(fd, len), 0, len);
+    assert.equal(requests.length, 1);
+    assert.equal(v.stats().directReusedBytes, 2 * len);
+    v.close(fd);
+    v.close(other);
+});
+
+test("direct reads retry after failure and do not reuse replaced members", async () => {
+    const v = loadVLFS();
+    const {fd} = openRemoteZipFixture(v);
+    const len = 2 * BLOCK_SIZE;
+    v._readSource = async () => {throw Error("network");};
+    await assert.rejects(v.read(fd, len), /network/);
+    assert.equal(v.seek(fd, 0, 1), 0);
+    v._readSource = async () => new Uint8Array(len).fill(4);
+    assert.equal((await v.read(fd, len))[0], 4);
+    const next = openRemoteZipFixture(v);
+    assert.equal(v.stats().directCacheBytes, 0);
+    v._readSource = async () => new Uint8Array(len).fill(5);
+    assert.equal((await v.read(next.fd, len))[0], 5);
+    v.close(fd);
+    v.close(next.fd);
+});
+
+test("large remote members evict under the separate 32 MiB limit", async () => {
+    const v = loadVLFS();
+    const entry = {id: 55, kind: 'zip', method: 0, zipSource: {kind: 'remote'}};
+    let calls = 0;
+    const size = 17 * 1024 ** 2;
+    v._readSource = async () => {calls++; return new Uint8Array(size);};
+    for (const offset of [0, size, 0]) {
+        await v._readDirect(entry, offset, size);
+        assert.equal(v.stats().directCacheBytes, size);
+    }
+    assert.equal(calls, 3);
+});

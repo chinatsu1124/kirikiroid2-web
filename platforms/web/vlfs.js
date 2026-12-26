@@ -20,6 +20,7 @@
 
     var BLOCK_SIZE = 256 * 1024;          // 块级缓存粒度
     var BLOCK_CACHE_BUDGET = 16 * 1024 * 1024; // 块缓存内存预算
+    var DIRECT_CACHE_BUDGET = 32 * 1024 * 1024; // separate from the 16 MiB block LRU
     var DIRECT_READ_THRESHOLD = 512 * 1024;    // ≥ 此长度的读绕过块缓存直读源
     // 每个页面实例在这个根目录下使用独立的会话目录。Document 销毁与
     // FileSystemWritableFileStream 的底层关闭不是原子操作；若固定复用
@@ -189,6 +190,10 @@
         _nextEntryId: 1,
         _blockCache: new Map(),  // `${entry.id}@${blockIdx}` → Uint8Array；Map 迭代序当 LRU 用
         _blockCacheBytes: 0,
+        _directCache: new Map(),
+        _directPending: new Map(),
+        _directBytes: 0,
+        _directReused: 0,
         _opfsRoot: null,
         _opfsDir: null,
         _opfsSessionName: null,
@@ -206,6 +211,9 @@
             this._lowerIndex.clear();
             this._dirs.clear();
             this._fds.clear();
+            this._directCache.clear();
+            this._directPending.clear();
+            this._directBytes = this._directReused = 0;
             this._blockCache.clear();
             this._blockCacheBytes = 0;
             this._ensureDirNode('/');
@@ -945,6 +953,14 @@
         },
 
         _dropEntryCache(entry) {
+            for (const [key, data] of this._directCache) {
+                if (!key.startsWith(entry.id + '@')) continue;
+                this._directBytes -= data.byteLength;
+                this._directCache.delete(key);
+            }
+            for (const key of this._directPending.keys()) {
+                if (key.startsWith(entry.id + '@')) this._directPending.delete(key);
+            }
             for (var key of Array.from(this._blockCache.keys())) {
                 if (key.startsWith(entry.id + '@')) {
                     this._blockCacheBytes -= this._blockCache.get(key).length;
@@ -1064,6 +1080,73 @@
             return out2;
         },
 
+        // Only immutable remote stored members. Keys are per mount/entry,
+        // not URL or archive name. Return an independent buffer to every caller.
+        async _readDirect(e, pos, n) {
+            if (e.kind !== 'zip' || e.method !== 0 || e.zipSource.kind !== 'remote' ||
+                n > DIRECT_CACHE_BUDGET)
+                return this._readWithPrefix(e, pos, n);
+            const key = e.id + '@' + pos + ':' + n;
+            const cached = this._directCache.get(key);
+            if (cached) {
+                this._directCache.delete(key);
+                this._directCache.set(key, cached);
+                this._directReused += n;
+                return cached.slice();
+            }
+            const pending = this._directPending.get(key);
+            if (pending) {
+                const data = await pending;
+                this._directReused += n;
+                return data.slice();
+            }
+            const task = this._readWithPrefix(e, pos, n);
+            this._directPending.set(key, task);
+            try {
+                const data = await task;
+                if (this._directPending.get(key) === task) {
+                    while (this._directBytes + n > DIRECT_CACHE_BUDGET) {
+                        const oldest = this._directCache.keys().next().value;
+                        this._directBytes -= this._directCache.get(oldest).byteLength;
+                        this._directCache.delete(oldest);
+                    }
+                    this._directCache.set(key, data);
+                    this._directBytes += n;
+                }
+                return data.slice();
+            } finally {
+                if (this._directPending.get(key) === task) this._directPending.delete(key);
+            }
+        },
+
+        async _readWithPrefix(e, pos, n) {
+            var out;
+            // An image header probe may already have fetched the start
+            // of this stored ZIP entry. Keep the cached prefix and fetch
+            // the remaining bytes in one range, without growing the LRU.
+            var prefix = 0;
+            if (e.kind === 'zip' && e.method === 0 && e.zipSource.kind === 'remote') {
+                while (prefix < n) {
+                    var index = Math.floor((pos + prefix) / BLOCK_SIZE);
+                    var cached = this._getCachedBlock(e.id + '@' + index);
+                    if (cached === null) break;
+                    if (!out) out = new Uint8Array(n);
+                    prefix += this._copyBlock(cached, (pos + prefix) % BLOCK_SIZE, out, prefix);
+                }
+            }
+            if (!prefix) {
+                out = await this._readSource(e, pos, n);
+            } else if (prefix < n) {
+                var tail = await this._readSource(e, pos + prefix, n - prefix);
+                if (!(tail instanceof Uint8Array) || tail.length !== n - prefix)
+                    throw new Error('vlfs: short or invalid direct read');
+                out.set(tail, prefix);
+            }
+            if (!(out instanceof Uint8Array) || out.length !== n)
+                throw new Error('vlfs: short or invalid direct read');
+            return out;
+        },
+
         async read(fd, len) {
             var f = this._fds.get(fd);
             if (!f) throw new Error('vlfs: bad fd ' + fd);
@@ -1080,8 +1163,7 @@
             if (e.kind === 'overlay') {
                 out = e.data.subarray(pos, pos + n);
             } else if (n >= DIRECT_READ_THRESHOLD) {
-                // 大读直读源，不污染块缓存
-                out = await this._readSource(e, pos, n);
+                out = await this._readDirect(e, pos, n);
             } else {
                 out = new Uint8Array(n);
                 var done = 0;
@@ -1384,6 +1466,8 @@
             return {
                 entries: this._entries.size,
                 blockCacheBytes: this._blockCacheBytes,
+                directCacheBytes: this._directBytes,
+                directReusedBytes: this._directReused,
                 hit: this._statsHit, miss: this._statsMiss
             };
         }

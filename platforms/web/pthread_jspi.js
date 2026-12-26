@@ -72,6 +72,40 @@ addToLibrary({
         return worker.krkr2LoadPromise;
       };
 
+      // Optional scene hint. A reserved worker must stay outside the SDK
+      // pool until its WASM instance is ready. Never start a pthread here.
+      globalThis.krkrWarmWorker = async (target) => {
+        const state = krkr2PthreadJspi;
+        const pool = PThread.unusedWorkers;
+        const count = () => pool.length + Object.keys(PThread.pthreads).length;
+        if (state.stopped || state.pending.size || count() >= target) return false;
+        let worker;
+        let cancelled = false;
+        try {
+          worker = PThread.allocateUnusedWorker();
+          pool.pop();
+          const cancellation = new Promise(resolve => {
+            state.pending.set(worker, () => {
+              cancelled = true;
+              resolve();
+            });
+          });
+          await Promise.race([PThread.loadWasmModuleToWorker(worker), cancellation]);
+          if (cancelled) return false;
+          if (count() >= target) {
+            terminateWorker(worker);
+            return false;
+          }
+          pool.push(worker);
+          return true;
+        } catch (error) {
+          if (worker && !cancelled) terminateWorker(worker);
+          return false;
+        } finally {
+          if (worker) state.pending.delete(worker);
+        }
+      };
+
       const originalTerminate = PThread.terminateAllThreads;
       PThread.terminateAllThreads = () => {
         krkr2PthreadJspi.stopped = true;

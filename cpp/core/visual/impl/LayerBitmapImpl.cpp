@@ -12,6 +12,10 @@
 #include "tjsCommHead.h"
 
 #include <memory>
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#include <vector>
+#endif
 #include <stdlib.h>
 #include <math.h>
 
@@ -229,7 +233,71 @@ void TVPSetFontCacheForLowMem() {
     TVPFontCache.SetMaxCount(TVP_CH_MAX_CACHE_COUNT_LOW);
 }
 //---------------------------------------------------------------------------
-void TVPClearFontCache() { TVPFontCache.Clear(); }
+#ifdef __EMSCRIPTEN__
+namespace {
+// Cache only small, uncompressed glyphs in the fast RGBA path. A match
+// requires both the full coverage mask and RGB, independent of opacity.
+struct WebGlyph {
+    iTVPTexture2D *texture = nullptr;
+    int width = 0, height = 0;
+    bool valid = false;
+    tjs_uint32 rgb = 0;
+    std::vector<tjs_uint8> mask;
+
+    void clear() {
+        valid = false;
+        if(texture) texture->Release();
+        texture = nullptr;
+        std::vector<tjs_uint8>().swap(mask);
+    }
+};
+WebGlyph glyphs[64][4];
+unsigned char nextSlot[64] = {};
+
+WebGlyph *LookupGlyph(const tjs_uint8 *src, int pitch, int w, int h,
+                      tjs_uint32 color) {
+    static const bool enabled = EM_ASM_INT({
+        return new URLSearchParams(location.search).get("glyphCache") !== "0";
+    });
+    if(!enabled || w <= 0 || h <= 0 || w > 64 || h > 64 || pitch < w)
+        return nullptr;
+    const auto rgb = color & 0xffffffu;
+    tjs_uint32 hash = (rgb * 31u + w) * 31u + h;
+    for(int y = 0; y < h; ++y)
+        for(int x = 0; x < w; ++x)
+            hash = (hash ^ src[y * pitch + x]) * 16777619u;
+    const unsigned bucket = hash >> 26;
+    for(auto &entry : glyphs[bucket]) {
+        if(!entry.valid || entry.width != w || entry.height != h ||
+           entry.rgb != rgb)
+            continue;
+        int y = 0;
+        while(y < h && !memcmp(entry.mask.data() + y * w, src + y * pitch, w))
+            ++y;
+        if(y == h) return &entry;
+    }
+    auto &entry = glyphs[bucket][nextSlot[bucket]++ % 4];
+    // Keep the allocation on eviction. A slot becomes readable only
+    // after the replacement pixels have been uploaded successfully.
+    entry.valid = false;
+    entry.width = w;
+    entry.height = h;
+    entry.rgb = rgb;
+    entry.mask.resize(w * h);
+    for(int y = 0; y < h; ++y)
+        memcpy(entry.mask.data() + y * w, src + y * pitch, w);
+    return &entry;
+}
+} // namespace
+#endif
+
+void TVPClearFontCache() {
+#ifdef __EMSCRIPTEN__
+    for(auto &bucket : glyphs)
+        for(auto &entry : bucket) entry.clear();
+#endif
+    TVPFontCache.Clear();
+}
 //---------------------------------------------------------------------------
 struct tTVPClearFontCacheCallback : public tTVPCompactEventCallbackIntf {
     void OnCompact(tjs_int level) override {
@@ -810,47 +878,51 @@ bool tTVPNativeBaseBitmap::InternalBlendText(tTVPCharacterData *data,
 
     iTVPTexture2D *pTexSrc;
     if(fastGPURoute && dtdata->bltmode == bmAlphaOnAlpha && dtdata->opa > 0) {
-        // convert to addalpha bitmap
-        tTVPBitmap *tmp = new tTVPBitmap(w, h, 32);
-        tjs_int spitch = pitch;
-        tjs_int dpitch = tmp->GetPitch();
-        tjs_uint8 *src = bp;
-        tjs_uint8 *dst = (tjs_uint8 *)tmp->GetBits();
-        for(tjs_int y = 0; y < h; ++y) {
-            for(tjs_int x = 0; x < w; ++x) {
-                ((tjs_uint32 *)dst)[x] = (color & 0xFFFFFF) | (src[x] << 24);
+#ifdef __EMSCRIPTEN__
+        auto *entry = LookupGlyph(bp, pitch, w, h, color);
+        auto &texture = entry ? entry->texture : _CharacterTextureRGBA;
+        const bool cached = entry && entry->valid;
+#else
+        auto &texture = _CharacterTextureRGBA;
+        const bool cached = false;
+#endif
+        if(!cached) {
+            // convert to addalpha bitmap
+            tTVPBitmap *tmp = new tTVPBitmap(w, h, 32);
+            tjs_int spitch = pitch;
+            tjs_int dpitch = tmp->GetPitch();
+            tjs_uint8 *src = bp;
+            tjs_uint8 *dst = (tjs_uint8 *)tmp->GetBits();
+            for(tjs_int y = 0; y < h; ++y) {
+                for(tjs_int x = 0; x < w; ++x) {
+                    ((tjs_uint32 *)dst)[x] = (color & 0xFFFFFF) | (src[x] << 24);
+                }
+                TVPConvertAlphaToAdditiveAlpha((tjs_uint32 *)dst, w);
+                dst += dpitch;
+                src += spitch;
             }
-            TVPConvertAlphaToAdditiveAlpha((tjs_uint32 *)dst, w);
-            dst += dpitch;
-            src += spitch;
-        }
-        if(_CharacterTextureRGBA) {
-            if(_CharacterTextureRGBA->GetFormat() != TVPTextureFormat::RGBA) {
-                _CharacterTextureRGBA->Release();
-                _CharacterTextureRGBA = nullptr;
+            if(texture && (texture->GetFormat() != TVPTextureFormat::RGBA ||
+                           texture->GetInternalWidth() < w ||
+                           texture->GetInternalHeight() < h)) {
+                texture->Release();
+                texture = nullptr;
             }
+            if(!texture) {
+                texture = GetRenderManager()->CreateTexture2D(
+                    tmp->GetBits(), dpitch, w, h, TVPTextureFormat::RGBA,
+                    RENDER_CREATE_TEXTURE_FLAG_NO_COMPRESS);
+            } else {
+                texture->Update(tmp->GetBits(), TVPTextureFormat::RGBA, dpitch,
+                                tTVPRect(0, 0, w, h));
+            }
+            tmp->Release();
+#ifdef __EMSCRIPTEN__
+            if(entry) entry->valid = texture != nullptr;
+#endif
         }
-        if(!_CharacterTextureRGBA) {
-            _CharacterTextureRGBA = GetRenderManager()->CreateTexture2D(
-                tmp->GetBits(), dpitch, w, h, TVPTextureFormat::RGBA,
-                RENDER_CREATE_TEXTURE_FLAG_NO_COMPRESS);
-        } else if(_CharacterTextureRGBA->GetInternalWidth() < w ||
-                  _CharacterTextureRGBA->GetInternalHeight() < h) {
-            _CharacterTextureRGBA->Release();
-            _CharacterTextureRGBA = GetRenderManager()->CreateTexture2D(
-                tmp->GetBits(), dpitch, w, h, TVPTextureFormat::RGBA,
-                RENDER_CREATE_TEXTURE_FLAG_NO_COMPRESS);
-        } else {
-            _CharacterTextureRGBA->Update(tmp->GetBits(),
-                                          TVPTextureFormat::RGBA, dpitch,
-                                          tTVPRect(0, 0, w, h));
-        }
-
-        tmp->Release();
-
         GEMTHOD_OPA_CLR(AlphaBlend_a);
         method->SetParameterOpa(opa_id, dtdata->opa);
-        pTexSrc = _CharacterTextureRGBA;
+        pTexSrc = texture;
     } else {
         if(dtdata->bltmode == bmAlphaOnAlpha) {
             if(dtdata->opa > 0) {

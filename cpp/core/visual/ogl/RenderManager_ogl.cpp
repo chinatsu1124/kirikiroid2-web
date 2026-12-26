@@ -905,6 +905,12 @@ protected:
     unsigned int internalH;
     unsigned char *PixelData = nullptr; // read only
     int PixelDataCounter = 0;
+#ifdef __EMSCRIPTEN__
+    // Repeated mask hit tests synchronously stall WebGL for the same texel.
+    bool pointValid = false;
+    int pointX = 0, pointY = 0;
+    tjs_uint32 pointValue = 0;
+#endif
     float _scaleW = 1, _scaleH = 1;
 
     tTVPOGLTexture2D(unsigned int w, unsigned int h, TVPTextureFormat::e format,
@@ -948,6 +954,9 @@ protected:
 
     void InternalInit(const void *pixel, unsigned int intw, unsigned int inth,
                       unsigned int pitch) {
+#ifdef __EMSCRIPTEN__
+        pointValid = false;
+#endif
         GLenum pixfmt = GL_RGBA;
         GLenum internalfmt = GL_RGBA;
         switch(Format) {
@@ -1001,6 +1010,9 @@ protected:
 
     void InternalUpdate(const void *pixel, int pitch, int x, int y, int w,
                         int h) {
+#ifdef __EMSCRIPTEN__
+        pointValid = false;
+#endif
         if(_scaleW != 1.f || _scaleH != 1.f) {
             // RestoreNormalSize is deliberately best-effort here.  All four
             // references ignore its false result and continue the upload
@@ -1133,6 +1145,13 @@ public:
     tjs_uint32 GetPoint(int x, int y) override {
         if(PixelData)
             return *(uint32_t *)&PixelData[y * GetPitch() + x * 4];
+#ifdef __EMSCRIPTEN__
+        static const bool reuse = EM_ASM_INT({
+            return new URLSearchParams(location.search).get("pointCache") !== "0";
+        });
+        if(pointValid && pointX == x && pointY == y)
+            return pointValue;
+#endif
         unsigned long clr = 0;
         TVPSetRenderTarget(texture);
         glViewport(0, 0, internalW, internalH);
@@ -1140,6 +1159,14 @@ public:
         glReadPixels(x * _scaleW, y * _scaleH, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE,
                      &clr);
         _RestoreGLStatues();
+#ifdef __EMSCRIPTEN__
+        if(reuse && x >= 0 && y >= 0 && x < Width && y < Height) {
+            pointX = x;
+            pointY = y;
+            pointValue = clr;
+            pointValid = true;
+        }
+#endif
         return clr;
     }
 
@@ -1750,6 +1777,9 @@ public:
     }
 
     void SetPoint(int x, int y, uint32_t clr) override {
+#ifdef __EMSCRIPTEN__
+        pointValid = false;
+#endif
         if(texture) {
             _glBindTexture2D(texture);
             // glBindTexture(GL_TEXTURE_2D, texture);
@@ -1780,6 +1810,18 @@ public:
             _scaleH = sh;
             unsigned int intw = power_of_two(w * sw),
                          inth = power_of_two(h * sh);
+#ifdef __EMSCRIPTEN__
+            // Mutable targets use CLAMP_TO_EDGE and LINEAR without mipmaps.
+            // Keep a tile of padding for filtered edges without rounding
+            // 1080p layers up to a 2048 x 2048 render target.
+            static const bool compact = EM_ASM_INT({
+                return new URLSearchParams(location.search).get("compactTargets") !== "0";
+            });
+            if(compact && sw == 1.f && sh == 1.f && w >= 1024 && h >= 512) {
+                intw = std::min(intw, (w + 32u) & ~31u);
+                inth = std::min(inth, (h + 32u) & ~31u);
+            }
+#endif
             if(intw < w)
                 _scaleW = (float)intw / w; // use entire texture if possible
             if(inth < h)
@@ -1869,11 +1911,17 @@ public:
     }
 
     void *GetScanLineForWrite(tjs_uint l) override {
+#ifdef __EMSCRIPTEN__
+        pointValid = false;
+#endif
         IsTextureDirty = true;
         return (void *)GetScanLineForRead(l);
     }
 
     void SetPoint(int x, int y, tjs_uint32 clr) override {
+#ifdef __EMSCRIPTEN__
+        pointValid = false;
+#endif
         if(texture) {
             SyncPixel();
             _glBindTexture2D(texture);
@@ -1899,6 +1947,9 @@ public:
     bool IsStatic() override { return false; }
 
     void AsTarget() override {
+#ifdef __EMSCRIPTEN__
+        pointValid = false;
+#endif
         SyncPixel();
         TVPSetRenderTarget(texture);
     }
@@ -2452,6 +2503,9 @@ bool tTVPOGLTexture2D::RestoreNormalSize() {
         _totalVMemSize -= internalW * internalH * getPixelSize();
         cocos2d::GL::deleteTexture(texture);
 
+#ifdef __EMSCRIPTEN__
+        pointValid = false;
+#endif
         texture = newtex;
         internalW = intw;
         internalH = inth;

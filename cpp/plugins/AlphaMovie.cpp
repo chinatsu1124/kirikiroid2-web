@@ -566,7 +566,7 @@ struct AlphaMovieFrame_guess {
     tjs_int32 Frame;
 
     AlphaMovieFrame_guess() :
-        Pixels(nullptr), Left(0), Top(0), Width(0), Height(0) {}
+        Pixels(nullptr), Left(0), Top(0), Width(0), Height(0), Pitch(0), Frame(0) {}
 
     ~AlphaMovieFrame_guess() {
         if(Pixels)
@@ -585,10 +585,10 @@ struct AlphaMovieFrame_guess {
         Left = left;
         Top = top;
         Width = width;
-        // The allocation uses width, while the decoded planes use pitch.
+        // Both sws_scale and TVPBindMaskToMain write padded rows.
         if(!Pixels)
             Pixels = static_cast<tjs_uint32 *>(
-                TJSAlignedAlloc(4 * width * (height + 1), 4));
+                TJSAlignedAlloc(sizeof(*Pixels) * pitch * (height + 1), 4));
     }
 };
 
@@ -1056,6 +1056,9 @@ public:
     AlphaMovieDecoder_guess Decoder;
 
 private:
+#ifdef __EMSCRIPTEN__
+    AlphaMovieFrame_guess WebFrame;
+#endif
     std::thread *Thread;
     AlphaMovieCondition_guess FreeCondition;
     AlphaMovieCondition_guess ReadyCondition;
@@ -1083,11 +1086,16 @@ public:
 
     AlphaMovieNative_guess() :
         Thread(nullptr), DisplayedFrame(0), Left(0), Top(0), PreloadSamples(5),
-        FrameNotified_guess(false), Stop(false), Exit(false) {}
+        FrameNotified_guess(false), Stop(false), Exit(false) {
+#ifdef __EMSCRIPTEN__
+        // showNextImage may be called before the first play().
+        Stop = true;
+#endif
+    }
 
     ~AlphaMovieNative_guess() override {
-        clear();
         stop();
+        clear();
     }
 
     void open(const ttstr &name) {
@@ -1131,9 +1139,14 @@ public:
 
     void play() {
         stop();
-        tTJSCSH lock(QueueLock);
         Decoder.Position = Decoder.FirstPosition;
         Decoder.Frame = 0;
+#ifdef __EMSCRIPTEN__
+        DisplayedFrame = 0;
+        Stop = false;
+        Exit = false;
+#else
+        tTJSCSH lock(QueueLock);
         for(auto *sample : Ready)
             Free.push_back(sample);
         Ready.clear();
@@ -1146,6 +1159,7 @@ public:
         Stop = false;
         Exit = false;
         Thread = new std::thread(&AlphaMovieNative_guess::Worker_guess, this);
+#endif
     }
 
     void setPosition(tjs_int32 left, tjs_int32 top) {
@@ -1169,6 +1183,21 @@ public:
     }
 
     tjs_int32 showNextImage(iTJSDispatch2 *target) {
+#ifdef __EMSCRIPTEN__
+        // A worker holding QueueLock can wait on a VLFS read proxied to
+        // the browser thread while that thread waits for QueueLock or join.
+        // Decode one requested frame via the main thread's JSPI read path.
+        if(Stop || Exit)
+            return DisplayedFrame;
+        auto *sample = &WebFrame;
+        const int decoded = Decoder.DecodeNext_guess(sample);
+        if(decoded != 0) {
+            Stop = true;
+            if(decoded != 2)
+                TVPThrowExceptionMessage(TJS_W("Decode error."));
+            return DisplayedFrame;
+        }
+#else
         AlphaMovieFrame_guess *sample;
         {
             tTJSCSH lock(QueueLock);
@@ -1177,6 +1206,7 @@ public:
             sample = Ready.front();
             Ready.pop_front();
         }
+#endif
         DisplayedFrame = sample->Frame;
         tTJSNI_Layer *layer;
         target->NativeInstanceSupport(TJS_NIS_GETINSTANCE,
@@ -1192,10 +1222,12 @@ public:
             layer->SetPosition(sample->Left + Left, sample->Top + Top);
             layer->Update(false);
         }
+#ifndef __EMSCRIPTEN__
         tTJSCSH lock(QueueLock);
         Free.push_back(sample);
         FrameNotified_guess = true;
         FreeCondition.Notify_guess();
+#endif
         return DisplayedFrame;
     }
 

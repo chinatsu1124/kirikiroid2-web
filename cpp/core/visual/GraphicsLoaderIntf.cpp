@@ -25,6 +25,9 @@
 #include "TickCount.h"
 #include "DetectCPU.h"
 #include "UtilStreams.h"
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 #include "tjsDictionary.h"
 #include "ScriptMgnIntf.h"
 #include "RenderManager.h"
@@ -1460,9 +1463,17 @@ void TVPClearGraphicCache() {
 static tTVPAtExit TVPUninitMessageLoad(TVP_ATEXIT_PRI_RELEASE,
                                        TVPClearGraphicCache);
 //---------------------------------------------------------------------------
+#ifdef __EMSCRIPTEN__
+namespace { void ClearSceneImages(); }
+static tTVPAtExit TVPShutdownSceneImages(TVP_ATEXIT_PRI_RELEASE, ClearSceneImages);
+#endif
+
 struct tTVPClearGraphicCacheCallback : public tTVPCompactEventCallbackIntf {
     void OnCompact(tjs_int level) override {
         if(level >= TVP_COMPACT_LEVEL_MINIMIZE) {
+#ifdef __EMSCRIPTEN__
+            ClearSceneImages();
+#endif
             // clear the font cache on application minimize
             TVPClearGraphicCache();
         }
@@ -1685,6 +1696,46 @@ tTVPGraphicHandlerType *TVPFindGraphicLoadHandler(ttstr &_name, ttstr *maskname,
     return handler;
 }
 //---------------------------------------------------------------------------
+// A decoder can issue thousands of small reads. For opted-in web games,
+// read the encoded bytes once via the original stream (including any XP3
+// transforms), then service the decoder from a short-lived memory stream.
+// Retain normal streaming for large files, non-zero positions and other ports.
+static void TVPDecodeGraphic(tTVPGraphicHandlerType *handler,
+                             tTVPLoadGraphicData *data, tTJSBinaryStream *source,
+                             tjs_int keyidx, tTVPGraphicLoadMode mode,
+                             tTVPMetaInfoPushCallback meta) {
+#ifdef __EMSCRIPTEN__
+    const int flags = EM_ASM_INT({
+        return (globalThis.krkrBufferImages === true ? 1 : 0) |
+               (Array.isArray(globalThis.krkrImageTrace) ? 2 : 0);
+    });
+    const bool trace = flags & 2;
+    const double start = trace ? emscripten_get_now() : 0;
+    const auto size = flags ? source->GetSize() : 0;
+    tTVPMemoryStream buffer;
+    if((flags & 1) && size >= 8 * 1024 && size <= 8 * 1024 * 1024 &&
+       source->GetPosition() == 0) {
+        const auto length = static_cast<tjs_uint>(size);
+        buffer.SetSize(length);
+        source->ReadBuffer(buffer.GetInternalBuffer(), length);
+        source = &buffer;
+    }
+    const double ready = trace ? emscripten_get_now() : 0;
+#endif
+    handler->Load(handler->FormatData, data, TVPLoadGraphic_SizeCallback,
+                  TVPLoadGraphic_ScanLineCallback, meta, source, keyidx, mode);
+#ifdef __EMSCRIPTEN__
+    if(trace) {
+        EM_ASM({
+            const events = globalThis.krkrImageTrace;
+            if(Array.isArray(events) && events.length < 4096)
+                events.push([$0, $1, $2, $3, $4]);
+        }, start, ready, emscripten_get_now(), static_cast<double>(size),
+           int(source == &buffer));
+    }
+#endif
+}
+
 static tTVPBitmap *
 TVPInternalLoadBitmap(const ttstr &_name, tjs_uint32 keyidx, tjs_uint desw,
                       tjs_int desh,
@@ -1727,10 +1778,8 @@ TVPInternalLoadBitmap(const ttstr &_name, tjs_uint32 keyidx, tjs_uint desw,
         keyidx = -1;
     }
 
-    handler->Load(handler->FormatData, (void *)&data,
-                  TVPLoadGraphic_SizeCallback, TVPLoadGraphic_ScanLineCallback,
-                  TVPLoadGraphic_MetaInfoPushCallback, holder.Get(), keyidx,
-                  mode);
+    TVPDecodeGraphic(handler, &data, holder.Get(), keyidx, mode,
+                     TVPLoadGraphic_MetaInfoPushCallback);
 
     *MetaInfo = data.MetaInfo;
 
@@ -1757,10 +1806,8 @@ TVPInternalLoadBitmap(const ttstr &_name, tjs_uint32 keyidx, tjs_uint desw,
 
         try {
             // load image via handler
-            handler->Load(handler->FormatData, (void *)&data,
-                          TVPLoadGraphic_SizeCallback,
-                          TVPLoadGraphic_ScanLineCallback, nullptr,
-                          holder.Get(), -1, glmGrayscale);
+            TVPDecodeGraphic(handler, &data, holder.Get(), -1, glmGrayscale,
+                             nullptr);
         } catch(...) {
             if(data.Buffer)
                 delete[] data.Buffer;
@@ -1875,6 +1922,87 @@ void TVPLoadGraphicProvince(tTVPBaseBitmap *dest, const ttstr &name,
 //---------------------------------------------------------------------------
 // TVPLoadGraphic (to texture), return size
 //---------------------------------------------------------------------------
+#ifdef __EMSCRIPTEN__
+namespace {
+// Only explicitly scheduled, immutable, natural-size archive images enter
+// this cache. The script's own graphicCacheLimit and UI cache stay untouched.
+constexpr size_t SceneBudget = 56 * 1024 * 1024;
+struct SceneImage {
+    ttstr name;
+    tTVPGraphicImageHolder image;
+};
+std::list<SceneImage> sceneImages;
+size_t sceneBytes = 0;
+
+void ClearSceneImages() {
+    sceneImages.clear();
+    sceneBytes = 0;
+}
+
+tTVPGraphicImageData *FindSceneImage(const ttstr &name) {
+    for(auto it = sceneImages.begin(); it != sceneImages.end(); ++it) {
+        if(it->name == name) {
+            sceneImages.splice(sceneImages.begin(), sceneImages, it);
+            return it->image.GetObjectNoAddRef();
+        }
+    }
+    return nullptr;
+}
+} // namespace
+
+// Called inside the normal JSPI frame, never directly from an asynchronous
+// browser callback. Prepare at most one picture between engine updates.
+void TVPWebPrepareSceneImage() {
+    tjs_char path[256];
+    const int length = EM_ASM_INT({
+        const take = globalThis.krkrTakeGraphic;
+        if (!take) return 0;
+        const file = take();
+        if (file === false) return -1; // inactive route, release its cache
+        if (typeof file !== "string" || file.length >= 256 ||
+            !file.startsWith("file://") || !file.includes(".xp3>")) return 0;
+        for (let i = 0; i < file.length; ++i)
+            HEAPU16[($0 >>> 1) + i] = file.charCodeAt(i);
+        HEAPU16[($0 >>> 1) + file.length] = 0;
+        return file.length;
+    }, path);
+    if(length < 0) ClearSceneImages();
+    if(length <= 0) return;
+
+    int status = 0;
+    try {
+        ttstr name(path);
+        if(FindSceneImage(name)) {
+            status = 2;
+        } else {
+            auto *data = new tTVPGraphicImageData();
+            tTVPGraphicImageHolder holder(data);
+            data->Release();
+            tTVPBitmap *bmp = TVPInternalLoadBitmap(
+                name, TVP_clNone, 0, 0, &data->MetaInfo, glmNormal,
+                &data->ProvinceName);
+            data->AssignBitmap(bmp);
+            bmp->Release();
+            const size_t bytes = data->GetSize();
+            if(bytes && bytes <= SceneBudget) {
+                while(sceneBytes + bytes > SceneBudget && !sceneImages.empty()) {
+                    sceneBytes -= sceneImages.back().image.GetObjectNoAddRef()->GetSize();
+                    sceneImages.pop_back();
+                }
+                sceneImages.push_front({name, holder});
+                sceneBytes += bytes;
+                status = 1;
+            }
+        }
+    } catch(...) {
+        // A speculative miss must leave the normal loader free to retry.
+    }
+    EM_ASM({
+        if (globalThis.krkrPrepared) globalThis.krkrPrepared($0, $1);
+    }, status, int(sceneBytes));
+}
+#endif
+
 int TVPLoadGraphic(iTVPBaseBitmap *dest, const ttstr &name, tjs_int32 keyidx,
                    tjs_uint desw, tjs_uint desh, tTVPGraphicLoadMode mode,
                    ttstr *provincename, iTJSDispatch2 **metainfo) {
@@ -1883,6 +2011,27 @@ int TVPLoadGraphic(iTVPBaseBitmap *dest, const ttstr &name, tjs_int32 keyidx,
     tjs_uint32 hash;
     tTVPGraphicsSearchData searchdata;
 
+#ifdef __EMSCRIPTEN__
+    if(dest && mode == glmNormal && keyidx == TVP_clNone && !desw && !desh) {
+        auto *prepared = FindSceneImage(nname);
+        EM_ASM({
+            const observe = globalThis.krkrObserveGraphic;
+            if (observe) {
+                let name = "";
+                for (let i = 0; i < $1; ++i)
+                    name += String.fromCharCode(HEAPU16[($0 >>> 1) + i]);
+                observe(name, !!$2, $3);
+            }
+        }, nname.c_str(), nname.GetLen(), int(prepared != nullptr), int(sceneBytes));
+        if(prepared) {
+            tTVPGraphicImageHolder keepAlive(prepared);
+            prepared->AssignToTexture(dest);
+            if(provincename) *provincename = prepared->ProvinceName;
+            if(metainfo) *metainfo = TVPMetaInfoPairsToDictionary(prepared->MetaInfo);
+            return prepared->GetSize();
+        }
+    }
+#endif
     if(TVPGraphicCacheEnabled) {
         searchdata.Name = nname;
         searchdata.KeyIdx = keyidx;

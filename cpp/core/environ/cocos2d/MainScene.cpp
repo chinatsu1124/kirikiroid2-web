@@ -2253,6 +2253,7 @@ void TVPMainScene::onFrameSizeChanged() {
 // 平台边界（Web）：主线程 vsync 锁相 tick 的每帧更新，
 // 详见 cpp/core/environ/web/Platform.cpp 的 TVPGetRoughTickCount32 注释
 void TVPWebFrameTickUpdate();
+void TVPWebPrepareSceneImage();
 #endif
 
 void TVPMainScene::update(float delta) {
@@ -2268,6 +2269,9 @@ void TVPMainScene::update(float delta) {
 #endif
 
     ::Application->Run();
+#ifdef __EMSCRIPTEN__
+    TVPWebPrepareSceneImage();
+#endif
     //	if (_currentWindowLayer) _currentWindowLayer->UpdateOverlay();
     iTVPTexture2D::RecycleProcess();
     //_ResotreGLStatues();
