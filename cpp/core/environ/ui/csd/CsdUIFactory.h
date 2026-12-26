@@ -303,7 +303,12 @@ namespace Csd {
                            "img/back_btn_on.png");
         left->setName("left");
         left->setTouchEnabled(true);
+        // the images are not shipped: keep a real hit area and draw a text arrow
+        left->ignoreContentAdaptWithSize(false);
         left->setContentSize(cocos2d::Size(100, 100));
+        left->setTitleFontSize(72);
+        left->setTitleColor(cocos2d::Color3B(40, 70, 120));
+        left->setTitleText("<");
         left->setAnchorPoint(cocos2d::Vec2(0, 0.5f));
         left->setPosition(cocos2d::Vec2(20, 60));
         panel1->addChild(left);
@@ -330,11 +335,12 @@ namespace Csd {
             Button::create("img/empty.png", "img/gray.png", "img/empty.png");
         title->setName("title");
         title->setTouchEnabled(true);
+        title->ignoreContentAdaptWithSize(false);
         title->setContentSize(cocos2d::Size(500, 120));
         title->setAnchorPoint(cocos2d::Vec2(0, 0.5f));
         title->setPosition(cocos2d::Vec2(0, 60));
         title->setTitleFontSize(64);
-        title->setTitleColor(cocos2d::Color3B(199, 199, 199));
+        title->setTitleColor(cocos2d::Color3B(40, 70, 120));
         title->setTitleText("标题");
         panel2->addChild(title);
 
@@ -624,6 +630,7 @@ namespace Csd {
 
         // 创建 ListView
         const auto listView = ListView::create();
+        listView->setName("list"); // looked up by InGameMenuForm and PreferenceForm
         listView->setDirection(ListView::Direction::VERTICAL);
         listView->setBounceEnabled(true);
         listView->setTouchEnabled(true);

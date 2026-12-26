@@ -317,6 +317,12 @@ namespace cocos2d {
     class Node;
 }
 
+#ifdef __EMSCRIPTEN__
+// Browser fullscreen, see environ/web/Platform.cpp
+void TVPWebSetFullScreen(bool on);
+bool TVPWebGetFullScreen();
+#endif
+
 class iWindowLayer {
 protected:
     tTVPMouseCursorState MouseCursorState = mcsVisible;
@@ -399,7 +405,11 @@ public:
     void SetPosition(tjs_int, tjs_int) {}
     void SetBorderStyle(tTVPBorderStyle) {}
     void SetStayOnTop(bool) {}
+#ifdef __EMSCRIPTEN__
+    void SetFullScreenMode(bool on) { TVPWebSetFullScreen(on); }
+#else
     void SetFullScreenMode(bool) {}
+#endif
     tjs_int GetLeft() { return 0; }
     tjs_int GetTop() { return 0; }
     tjs_int GetMinWidth() { return 0; }
@@ -409,7 +419,11 @@ public:
     tjs_int GetInnerWidth() { return GetWidth(); }
     tjs_int GetInnerHeight() { return GetHeight(); }
     bool GetStayOnTop() { return false; }
+#ifdef __EMSCRIPTEN__
+    bool GetFullScreenMode() { return TVPWebGetFullScreen(); }
+#else
     bool GetFullScreenMode() { return false; }
+#endif
     [[nodiscard]] tTVPBorderStyle GetBorderStyle() const { return bsNone; }
     void SetTrapKey(bool b) {}
     [[nodiscard]] bool GetTrapKey() const { return false; }

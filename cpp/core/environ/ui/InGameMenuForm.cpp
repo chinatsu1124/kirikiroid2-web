@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "InGameMenuForm.h"
 #include "cocos2d/MainScene.h"
 #include "ui/UIButton.h"
@@ -16,6 +17,7 @@ TVPInGameMenuForm *TVPInGameMenuForm::create(const std::string &title,
     auto *ret = new TVPInGameMenuForm;
     ret->autorelease();
     ret->initFromFile(Csd::createNaviBar(), Csd::createListView(), nullptr);
+    ret->rearrangeLayout();
     ret->initMenu(title, item);
     return ret;
 }
@@ -35,8 +37,48 @@ void TVPInGameMenuForm::bindBodyController(const NodeMap &allNodes) {
     }
 }
 
+// Code-generated nodes have no CSB layout: a 720-wide column, title bar on top.
+void TVPInGameMenuForm::rearrangeLayout() {
+    if(!_list || !RootNode || !NaviBar.Root)
+        return;
+    const float width = 720, bar = 120;
+    const cocos2d::Size size = TVPMainScene::GetInstance()->getUINodeSize();
+    setContentSize(size);
+    const float scale = std::min(size.width, size.height) / width;
+    const float x = (size.width - width * scale) / 2;
+    const cocos2d::Size body(width, size.height / scale - bar);
+
+    cocos2d::Node *top = NaviBar.Root->getParent();
+    top->setAnchorPoint(Vec2::ZERO);
+    top->setScale(scale);
+    top->setPosition(x, body.height * scale);
+    RootNode->setAnchorPoint(Vec2::ZERO);
+    RootNode->setContentSize(body);
+    RootNode->setScale(scale);
+    RootNode->setPosition(Vec2(x, 0));
+    _list->setContentSize(body);
+    _list->setBackGroundColorType(Layout::BackGroundColorType::SOLID);
+    _list->setBackGroundColor(Color3B(28, 32, 44));
+    _list->requestDoLayout();
+
+    // dim the game and keep touches outside the column away from it
+    auto *mask = static_cast<Layout *>(getChildByName("mask"));
+    if(!mask) {
+        mask = Layout::create();
+        mask->setName("mask");
+        mask->setTouchEnabled(true);
+        mask->setBackGroundColorType(Layout::BackGroundColorType::SOLID);
+        mask->setBackGroundColor(Color3B::BLACK);
+        mask->setBackGroundColorOpacity(150);
+        addChild(mask, -1);
+    }
+    mask->setContentSize(size);
+}
+
 void TVPInGameMenuForm::initMenu(const std::string &title,
                                  tTJSNI_MenuItem *item) {
+    if(!_list)
+        return;
     _list->removeAllItems();
     if(_title) {
         if(title.empty()) {

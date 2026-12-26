@@ -119,4 +119,19 @@ assert.equal(
     replacementSchedules, 1,
     "a rejected tick must not schedule another frame");
 
+// A 60 FPS target must not lose frames to RAF timestamp jitter.
+for (const [hz, perFrame] of [[60, 1], [59.94, 1], [120, 2]]) {
+  let seed = 1, ran = 0;
+  tickImplementation = () => { ++ran; };
+  library.emscripten_set_main_loop_arg(1, 0, 0, false);
+  const frames = Math.round(hz * 20);
+  for (let i = 0; i < frames; ++i) {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+    context.__tvpRafT = 1000 + i * 1000 / hz + (seed / 0x7fffffff - 0.5) * 0.1;
+    mainLoop.func();
+  }
+  assert.ok(Math.abs(ran - frames / perFrame) <= 2,
+            `${hz} Hz display ran ${ran} of ${frames / perFrame} frames`);
+}
+
 console.log("JSPI main-loop Promise scheduler tests passed");

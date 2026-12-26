@@ -12,6 +12,8 @@ public:
     void bindBodyController(const NodeMap &allNodes) override;
     void bindFooterController(const NodeMap &allNodes) override {}
 
+    void rearrangeLayout() override;
+
     void initMenu(const std::string &title, tTJSNI_MenuItem *item);
 
 private:

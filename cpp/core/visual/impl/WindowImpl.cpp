@@ -1180,10 +1180,12 @@ void tTJSNI_Window::ResetDrawDevice() {
 }
 //---------------------------------------------------------------------------
 void tTJSNI_Window::FullScreenGuard() const {
+#ifndef __EMSCRIPTEN__ // window metrics stay adjustable in browser fullscreen
     if(Form) {
         if(Form->GetFullScreenMode())
             TVPThrowExceptionMessage(TVPInvalidPropertyInFullScreen);
     }
+#endif
 }
 //---------------------------------------------------------------------------
 void tTJSNI_Window::PostInputEvent(const ttstr &name, iTJSDispatch2 *params) {

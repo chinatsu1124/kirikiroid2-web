@@ -27,6 +27,7 @@
 #include "ConfigManager/IndividualConfigManager.h"
 #include "Platform.h"
 #include "ui/ConsoleWindow.h"
+#include "../../common/WebCompatibility.h"
 #include "ui/FileSelectorForm.h"
 #include "ui/DebugViewLayerForm.h"
 #include "Application.h"
@@ -1049,10 +1050,32 @@ public:
         }
     }
 
+    // Win32 reports a resized window through onResize and KAG answers with
+    // setZoom. This port never sends that event, so a window that keeps the
+    // picture's aspect ratio would show it unscaled in a corner. Scale it here.
+    void FitZoomToContent() {
+#ifdef __EMSCRIPTEN__
+        ActualZoomNumer = ZoomNumer;
+        ActualZoomDenom = ZoomDenom;
+        const cocos2d::Size size = getContentSize();
+        const auto w = static_cast<tjs_int>(size.width);
+        const auto h = static_cast<tjs_int>(size.height);
+        if(w <= 0 || h <= 0 || LayerWidth <= 0 || LayerHeight <= 0)
+            return;
+        // Allow for one pixel of rounding in either dimension.
+        const tjs_int64 skew = tjs_int64(w) * LayerHeight - tjs_int64(h) * LayerWidth;
+        if(std::abs(skew) <= std::max(LayerWidth, LayerHeight)) {
+            ActualZoomNumer = w;
+            ActualZoomDenom = LayerWidth;
+        }
+#endif
+    }
+
     void SetWidth(tjs_int w) override {
         cocos2d::Size size = getContentSize();
         size.width = w;
         setContentSize(size);
+        FitZoomToContent();
         RecalcPaintBox();
     }
 
@@ -1060,11 +1083,13 @@ public:
         cocos2d::Size size = getContentSize();
         size.height = h;
         setContentSize(size);
+        FitZoomToContent();
         RecalcPaintBox();
     }
 
     void SetSize(tjs_int w, tjs_int h) override {
         setContentSize(cocos2d::Size(w, h));
+        FitZoomToContent();
         RecalcPaintBox();
     }
 
@@ -2173,15 +2198,20 @@ void TVPMainScene::doStartup(float dt, std::string path) {
     // update one frame
     update(0);
     //_ResotreGLStatues(); // already in update()
+#ifndef __EMSCRIPTEN__ // the web page has its own menu; this toolbar shows no icons there and only gets hit by accident
     GLubyte handlerOpacity =
         pGlobalCfgMgr->GetValue<float>("menu_handler_opa", 0.15f) * 255;
     _gameMenu = TVPGameMainMenu::create(handlerOpacity);
     GameNode->addChild(_gameMenu, GAME_MENU_ORDER);
     _gameMenu->shrinkWithTime(1);
+#endif
     if(_consoleWin) {
         _consoleWin->removeFromParent();
         _consoleWin = nullptr;
         scheduleUpdate();
+#ifdef __EMSCRIPTEN__
+        WebCompatibility::notify("started");
+#endif
 
         cocos2d::Director::getInstance()->purgeCachedData();
         TVPControlAdDialog(0x10002, 0,
@@ -2254,11 +2284,13 @@ void TVPMainScene::onFrameSizeChanged() {
 // 详见 cpp/core/environ/web/Platform.cpp 的 TVPGetRoughTickCount32 注释
 void TVPWebFrameTickUpdate();
 void TVPWebPrepareSceneImage();
+void TVPWebFullScreenUpdate();
 #endif
 
 void TVPMainScene::update(float delta) {
 #ifdef __EMSCRIPTEN__
     TVPWebFrameTickUpdate();
+    TVPWebFullScreenUpdate();
     int canvasW, canvasH;
     emscripten_get_canvas_element_size("#canvas", &canvasW, &canvasH);
     if(canvasW != static_cast<int>(_lastFrameSize.width) ||
@@ -2903,10 +2935,13 @@ void TVPConsoleLog(const ttstr &l, bool important) {
                                                                true);
     if(!TVPLoggingToConsole)
         return;
+#ifndef __EMSCRIPTEN__
+    // On the Web the page shows its own loading UI until "started".
     if(_consoleWin) {
         _consoleWin->addLine(l, important ? Color3B::YELLOW : Color3B::GRAY);
         TVPDrawSceneOnce(100); // force update in 10fps
     }
+#endif
     spdlog::get("tjs2")->info("{}", l.AsStdString());
 }
 

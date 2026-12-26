@@ -91,7 +91,10 @@ addToLibrary({
       }
 
       accumulatedTime += elapsed;
-      if (accumulatedTime + 0.001 < frameInterval) return;
+      // RAF timestamps jitter around the refresh period. Without a tolerance a
+      // 60 FPS target on a 60 Hz display keeps landing just short of the
+      // interval and loses every second or third frame.
+      if (accumulatedTime + Math.min(1, frameInterval / 8) < frameInterval) return;
 
       // Consume one due frame, preserve its fractional remainder for stable
       // non-divisor rates such as 45 FPS on a 60 Hz display, and discard any

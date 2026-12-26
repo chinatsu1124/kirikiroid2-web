@@ -23,6 +23,7 @@
 #include <cmath>
 
 #include "EventIntf.h"
+#include "ScriptMgnIntf.h"
 #include "StorageIntf.h"
 #include "StorageImpl.h"
 #include "Defer.h"
@@ -111,6 +112,8 @@ EM_JS(int, web_confirm, (const char* msg, const char* title), {
 int TVPShowSimpleMessageBox(const ttstr &text, const ttstr &caption,
                             const std::vector<ttstr> &vecButtons) {
     WebCompatibility::record("dialog", text.c_str());
+    if(vecButtons.size() <= 1)
+        WebCompatibility::notify("dialog", text.c_str());
     auto msg = text.AsStdString();
     auto cap = caption.AsStdString();
     if (vecButtons.size() <= 1) {
@@ -352,13 +355,97 @@ tjs_uint32 TVPGetRoughTickCount32() {
     return TVPWebMSToTick32(raw);
 }
 
+// Browser fullscreen for Window.fullScreen. "want" is what the script asked
+// for; the player can always leave with Esc or F11, which sets "lost".
+// Fullscreen entered from the page's own button is not the script's to undo.
+EM_JS(int, krkr2_fullscreen_set, (int on), {
+    const doc = document;
+    const root = doc.documentElement;
+    const active = () => doc.fullscreenElement || doc.webkitFullscreenElement;
+    let state = globalThis.krkrFullscreen;
+    if (!state) {
+        state = globalThis.krkrFullscreen = { want: false, entered: false, lost: false };
+        const change = () => {
+            if (active()) state.entered = true;
+            else if (state.want && state.entered) state.lost = true;
+        };
+        const error = () => { if (state.want && !active()) state.lost = true; };
+        doc.addEventListener('fullscreenchange', change);
+        doc.addEventListener('webkitfullscreenchange', change);
+        doc.addEventListener('fullscreenerror', error);
+        doc.addEventListener('webkitfullscreenerror', error);
+    }
+    if (!on) {
+        const leave = state.want && active();
+        state.want = state.entered = state.lost = false;
+        if (leave) {
+            const done = (doc.exitFullscreen || doc.webkitExitFullscreen).call(doc);
+            if (done && done.catch) done.catch(() => {});
+        }
+        return 0;
+    }
+    if (!active()) {
+        const request = root.requestFullscreen || root.webkitRequestFullscreen;
+        // A saved preference replayed at startup has no gesture behind it.
+        const idle = navigator.userActivation && !navigator.userActivation.isActive;
+        if (!request || idle || !(doc.fullscreenEnabled || doc.webkitFullscreenEnabled)) return 0;
+        state.entered = false;
+        try {
+            const done = request.call(root);
+            if (done && done.then) done.then(() => {
+                if (matchMedia('(pointer:coarse)').matches && screen.orientation && screen.orientation.lock)
+                    screen.orientation.lock('landscape').catch(() => {});
+            }, () => { if (state.want && !active()) state.lost = true; });
+        } catch (error) { return 0; }
+    } else state.entered = true;
+    state.want = true;
+    state.lost = false;
+    return 1;
+});
+
+EM_JS(int, krkr2_fullscreen_take_lost, (), {
+    const state = globalThis.krkrFullscreen;
+    if (!state || !state.lost) return 0;
+    state.lost = false;
+    return 1;
+});
+
+static bool TVPWebFullScreen = false;
+bool TVPWebGetFullScreen() { return TVPWebFullScreen; }
+void TVPWebSetFullScreen(bool on) { TVPWebFullScreen = krkr2_fullscreen_set(on) != 0; }
+
+// The player left fullscreen without the script. KAG keeps its own flag, so go
+// through its handler; otherwise its fullscreen button stays dead afterwards.
+void TVPWebFullScreenUpdate() {
+    if(!TVPWebFullScreen || !krkr2_fullscreen_take_lost())
+        return;
+    try {
+        TVPExecuteExpression(
+            TJS_W("typeof global.kag == 'Object' && kag !== null && isvalid kag && "
+                  "typeof kag.onWindowedMenuItemClick == 'Object' ? "
+                  "kag.onWindowedMenuItemClick(kag.windowedMenuItem) : void"));
+    } catch(...) {
+        spdlog::warn("fullscreen: script did not accept leaving fullscreen");
+    }
+    if(TVPWebFullScreen)
+        TVPWebSetFullScreen(false);
+}
+
+// Never resolves: the calling Wasm stack stays suspended (JSPI) for good.
+EM_ASYNC_JS(void, krkr2_park_forever, (), {
+    await new Promise(() => {});
+});
+
 void TVPExitApplication(int code) {
-    // On web, don't actually exit — emscripten_force_exit breaks the runtime
-    // without EXIT_RUNTIME set. Game scripts (e.g. keybinder.tjs exception
-    // handlers) may call System.exit() for non-fatal errors that the game
-    // can survive. Log the exit request and continue.
-    spdlog::warn("TVPExitApplication({}) called — ignored on web build", code);
-    TVPDeliverCompactEvent(TVP_COMPACT_LEVEL_MAX);
+    // Every caller has already run TVPSystemUninit(): the script engine is
+    // gone, and touching a window or layer afterwards reads freed memory
+    // ("memory access out of bounds"). A tab cannot close itself, and
+    // emscripten_force_exit breaks the runtime without EXIT_RUNTIME, so stop
+    // the frame loop, tell the page, and never return to the caller.
+    spdlog::info("TVPExitApplication({})", code);
+    emscripten_cancel_main_loop();
+    WebCompatibility::notify("exit", nullptr, code);
+    krkr2_park_forever();
 }
 
 static bool tryStartFromDir(const std::string &dir) {

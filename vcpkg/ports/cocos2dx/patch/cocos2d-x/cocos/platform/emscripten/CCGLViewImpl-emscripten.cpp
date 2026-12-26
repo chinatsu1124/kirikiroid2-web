@@ -352,6 +352,18 @@ void GLViewImpl::handleSDLEvents()
     }
 }
 
+// SDL numbers buttons left=1, middle=2, right=3; cocos2d-x uses left=0,
+// right=1, middle=2. Subtracting one would swap right and middle.
+static EventMouse::MouseButton sdlButtonToCocos(Uint8 button)
+{
+    switch (button) {
+    case SDL_BUTTON_LEFT:   return EventMouse::MouseButton::BUTTON_LEFT;
+    case SDL_BUTTON_RIGHT:  return EventMouse::MouseButton::BUTTON_RIGHT;
+    case SDL_BUTTON_MIDDLE: return EventMouse::MouseButton::BUTTON_MIDDLE;
+    default:                return static_cast<EventMouse::MouseButton>(button - 1);
+    }
+}
+
 void GLViewImpl::onMouseEvent(SDL_Event& event)
 {
     float dprScaleX, dprScaleY;
@@ -377,7 +389,7 @@ void GLViewImpl::onMouseEvent(SDL_Event& event)
 
         EventMouse mouseEvent(EventMouse::MouseEventType::MOUSE_DOWN);
         mouseEvent.setCursorPosition(glX, glY);
-        mouseEvent.setMouseButton(static_cast<EventMouse::MouseButton>(event.button.button - 1));
+        mouseEvent.setMouseButton(sdlButtonToCocos(event.button.button));
         Director::getInstance()->getEventDispatcher()->dispatchEvent(&mouseEvent);
         break;
     }
@@ -391,7 +403,7 @@ void GLViewImpl::onMouseEvent(SDL_Event& event)
 
         EventMouse mouseEvent(EventMouse::MouseEventType::MOUSE_UP);
         mouseEvent.setCursorPosition(glX, glY);
-        mouseEvent.setMouseButton(static_cast<EventMouse::MouseButton>(event.button.button - 1));
+        mouseEvent.setMouseButton(sdlButtonToCocos(event.button.button));
         Director::getInstance()->getEventDispatcher()->dispatchEvent(&mouseEvent);
         break;
     }

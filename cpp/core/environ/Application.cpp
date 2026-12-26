@@ -503,6 +503,7 @@ void tTVPApplication::ShowException(const ttstr &e) {
 #ifdef __EMSCRIPTEN__
     WebCompatibility::record("exception", e.c_str());
     WebCompatibility::record("phase", u"failed");
+    WebCompatibility::notify("failed", e.c_str());
 #endif
     TVPShowSimpleMessageBox(e, TVPGetErrorDialogTitle());
     TVPSystemUninit();

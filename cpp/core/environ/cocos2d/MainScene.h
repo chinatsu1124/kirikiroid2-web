@@ -92,5 +92,5 @@ private:
     cocos2d::Size _lastFrameSize;
     cocos2d::Node *UINode, *GameNode;
     cocos2d::EventListenerTouchOneByOne *_touchListener;
-    TVPGameMainMenu *_gameMenu;
+    TVPGameMainMenu *_gameMenu = nullptr;
 };

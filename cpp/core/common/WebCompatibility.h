@@ -61,5 +61,24 @@ inline void record(const char *kind, const char16_t *detail = nullptr) {
         console.info('[krkr-startup] ' + JSON.stringify(entry));
     }, kind, detail);
 }
+
+// Always-on lifecycle signal for the hosting page: "started", "dialog",
+// "failed" and "exit". The page owns the wording and the recovery actions.
+inline void notify(const char *state, const char16_t *detail = nullptr, int code = 0) {
+    if(!emscripten_is_main_runtime_thread()) return;
+    EM_ASM({
+        let message = '';
+        if ($1) {
+            const start = $1 >>> 1;
+            for (let i = start; i < start + 2000 && HEAPU16[i]; ++i)
+                message += String.fromCharCode(HEAPU16[i]);
+        }
+        try {
+            globalThis.dispatchEvent(new CustomEvent('krkr-state', ({
+                detail: ({ state: UTF8ToString($0), message, code: $2 })
+            })));
+        } catch (error) { console.error('[krkr-state]', error); }
+    }, state, detail, code);
+}
 }
 #endif
