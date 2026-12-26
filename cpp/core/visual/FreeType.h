@@ -93,17 +93,29 @@ public:
         return static_cast<tjs_char>(FT_Get_First_Char(FTFace, &gindex));
     }
 
+    // KAG lays text out in cells exactly one em high. A face whose ascender is
+    // above the em (the bundled DroidSansFallback: 267/256) would sink below the
+    // cell and lose its bottom edge, so give it the usual CJK baseline (0.86 em).
+    [[nodiscard]] tjs_int GetAscenderUnits() const {
+        const tjs_int ascender = FTFace->ascender;
+#ifdef __EMSCRIPTEN__
+        const tjs_int upe = FTFace->units_per_EM;
+        if(upe > 0 && ascender > upe)
+            return upe * 220 / 256;
+#endif
+        return ascender;
+    }
     [[nodiscard]] tjs_int GetAscent() const {
         tjs_int ppem = FTFace->size->metrics.y_ppem;
         tjs_int upe = FTFace->units_per_EM;
-        return FTFace->ascender * ppem / upe;
+        return GetAscenderUnits() * ppem / upe;
     }
     void GetUnderline(tjs_int &pos, tjs_int &thickness) const {
         tjs_int ppem = FTFace->size->metrics.y_ppem;
         tjs_int upe = FTFace->units_per_EM;
         tjs_int liney = 0; // 下線の位置
         tjs_int height = FT_PosToInt(FTFace->size->metrics.height);
-        liney = ((FTFace->ascender - FTFace->underline_position) * ppem) / upe;
+        liney = ((GetAscenderUnits() - FTFace->underline_position) * ppem) / upe;
         thickness = (FTFace->underline_thickness * ppem) / upe;
         if(thickness < 1)
             thickness = 1;
@@ -118,7 +130,7 @@ public:
         thickness = FTFace->underline_thickness * ppem / upe;
         if(thickness < 1)
             thickness = 1;
-        pos = FTFace->ascender * 7 * ppem / (10 * upe);
+        pos = GetAscenderUnits() * 7 * ppem / (10 * upe);
     }
     tTVPCharacterData *GetGlyphFromCharcode(tjs_char code);
     bool GetGlyphRectFromCharcode(struct tTVPRect &rt, tjs_char code,

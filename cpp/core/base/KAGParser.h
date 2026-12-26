@@ -252,6 +252,8 @@ private:
     bool ProcessSpecialTags; // whether to process special tags
     bool IgnoreCR; // CR is not interpreted as [r] tag when this is
                    // true
+    bool MultiLineTagEnabled; // KAGParserEx: a tag may continue on the next
+                              // line ("\" at the end, ";" at the start)
     bool RecordingMacro; // recording a macro
     ttstr RecordingMacroStr; // recording macro content
     ttstr RecordingMacroName; // recording macro's name
@@ -356,6 +358,10 @@ public:
     void SetIgnoreCR(bool b) { IgnoreCR = b; }
 
     bool GetIgnoreCR() const { return IgnoreCR; }
+
+    void SetMultiLineTagEnabled(bool b) { MultiLineTagEnabled = b; }
+
+    bool GetMultiLineTagEnabled() const { return MultiLineTagEnabled; }
 
     void SetDebugLevel(tTVPKAGDebugLevel level) { DebugLevel = level; }
 

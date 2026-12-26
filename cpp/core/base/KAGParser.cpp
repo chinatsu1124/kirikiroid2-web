@@ -503,6 +503,7 @@ tTJSNI_KAGParser::tTJSNI_KAGParser() {
     CurLineStr = nullptr;
     ProcessSpecialTags = true;
     IgnoreCR = false;
+    MultiLineTagEnabled = false;
     DicClear = nullptr;
     DicAssign = nullptr;
     DicObj = nullptr;
@@ -1998,8 +1999,14 @@ parse_start:
         if(tagkind == tag_macro)
             RecordingMacroName.Clear();
 
+        tjs_int multiLine = CurLine; // last line of this tag (KAGParserEx)
+
 #define TVP_KAG_STEP_NEXT                                                      \
-    if(ldelim == 0) {                                                          \
+    if(multiLine > CurLine) {                                                  \
+        CurLine = multiLine + 1; /* the rest of the last line is ignored */    \
+        CurPos = 0;                                                            \
+        LineBufferUsing = false;                                               \
+    } else if(ldelim == 0) {                                                   \
         CurLine++;                                                             \
         CurPos = 0;                                                            \
         LineBufferUsing = false;                                               \
@@ -2440,6 +2447,23 @@ parse_start:
 
                 TVP_KAG_STEP_NEXT;
                 break;
+            }
+
+            // KAGParserEx multi-line tag: "\" ends the line and the next line
+            // starts with ";". Both marks are dropped and the lines are joined.
+            // After a macro or emb expansion CurLine stays on the first line,
+            // and the ";" lines are then skipped as comments.
+            if(MultiLineTagEnabled && CurLineStr[CurPos] == TJS_W('\\') &&
+               CurLineStr[CurPos + 1] == 0) {
+                if(++multiLine >= LineCount ||
+                   Lines[multiLine].Start[0] != TJS_W(';'))
+                    TVPThrowExceptionMessage(TVPKAGSyntaxError);
+                ttstr joined(CurLineStr, TJS_strlen(CurLineStr) - 1);
+                joined += Lines[multiLine].Start + 1;
+                LineBuffer = joined;
+                CurLineStr = LineBuffer.c_str();
+                LineBufferUsing = true;
+                continue; // skip leading spaces, the tag may end here
             }
 
             if(CurLineStr[CurPos] == 0)
@@ -2930,6 +2954,24 @@ TJS_BEGIN_NATIVE_PROP_SETTER {
 TJS_END_NATIVE_PROP_SETTER
 }
 TJS_END_NATIVE_PROP_DECL(ignoreCR)
+//----------------------------------------------------------------------
+TJS_BEGIN_NATIVE_PROP_DECL(multiLineTagEnabled){ TJS_BEGIN_NATIVE_PROP_GETTER{
+    TJS_GET_NATIVE_INSTANCE(/*var. name*/ _this,
+                            /*var. type*/ tTJSNI_KAGParser);
+*result = (tjs_int)_this->GetMultiLineTagEnabled();
+return TJS_S_OK;
+}
+TJS_END_NATIVE_PROP_GETTER
+
+TJS_BEGIN_NATIVE_PROP_SETTER {
+    TJS_GET_NATIVE_INSTANCE(/*var. name*/ _this,
+                            /*var. type*/ tTJSNI_KAGParser);
+    _this->SetMultiLineTagEnabled(param->operator bool());
+    return TJS_S_OK;
+}
+TJS_END_NATIVE_PROP_SETTER
+}
+TJS_END_NATIVE_PROP_DECL(multiLineTagEnabled)
 //----------------------------------------------------------------------
 TJS_BEGIN_NATIVE_PROP_DECL(debugLevel){ TJS_BEGIN_NATIVE_PROP_GETTER{
     TJS_GET_NATIVE_INSTANCE(/*var. name*/ _this,
